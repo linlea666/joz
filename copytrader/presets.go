@@ -3,8 +3,8 @@ package copytrader
 // Presets describe author language, never exchange execution. The same catalog
 // supplies validation, prompt policy and the configuration UI's recommendations.
 type ProfileRecommendations struct {
-	DualPriceMode string  `json:"market_dual_price_mode"`
-	ReduceRatio   float64 `json:"default_reduce_ratio"`
+	DualPriceMode string  `json:"market_dual_price_mode,omitempty"`
+	ReduceRatio   float64 `json:"default_reduce_ratio,omitempty"`
 	Notes         string  `json:"channel_notes"`
 }
 type InterpretationPreset struct {
@@ -19,6 +19,9 @@ type InterpretationPreset struct {
 
 var interpretationPresets = []InterpretationPreset{
 	{ID: "default", Name: "默认 / Default", Description: "通用解释，保留现有参数；不启用作者专属口令。 General interpretation without author-specific shorthand.", Recommended: ProfileRecommendations{DualPriceLegacy, 50, ""}},
+	{ID: "alwayswin_v1", Name: "Alwayswin", SplitQuotes: true,
+		Description: "识别 BTC、ETH、SOL 完整英文信号卡及明确的管理指令。引用、收益播报及条件计划仅记录。",
+		Recommended: ProfileRecommendations{Notes: "Alwayswin：英文正文与中文翻译是一条信号。按 Entry、SL、TP 标签读价格；作者杠杆仅供参考。分条更新只关联唯一标的，模糊止盈不分配给多个仓位。"}},
 	{ID: "cmm_v1", Name: "CMM", SplitQuotes: true, StrictManagement: true,
 		Description: "信号卡与操作通知分别识别；收益播报、旧卡引用不重新开仓；含糊建议不自动减仓。 Distinguishes cards, instructions and recaps; vague suggestions do not authorize exits.",
 		Recommended: ProfileRecommendations{DualPriceSplit, 50, "CMM：新信号卡包含币种、方向、进场、止盈和止损。操作通知需与原交易关联。收益播报、TP 到达提醒和引用旧卡不代表重新开仓。可以先跑、自行止盈等含糊建议不等同明确减仓。作者仓位和杠杆说明不覆盖本地配置。"},

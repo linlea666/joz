@@ -805,6 +805,13 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		if known := interpretKnownVersion(msg, sources, rules.Profile, rules.Version); known != nil {
 			known = applySourcePolicyVersion(known, msg, sources, rules.Profile, rules.Version)
 			known = ApplyMessageRules(known, msg, sources, rules)
+			if rules.Profile == alwayswinProfile {
+				var err error
+				known, err = e.checkAlwayswinMirror(msg, known, dryRun)
+				if err != nil {
+					return nil, nil, t, err
+				}
+			}
 			b, _ := json.Marshal(known)
 			now := time.Now().UTC()
 			run := &store.CopyTradeAIRun{TraderID: e.traderID, SignalID: signalID, ChannelID: msg.ChannelID, MessageID: msg.MessageID, Model: "deterministic:" + rules.Profile, Provider: "deterministic", PromptVersion: PromptVersion, RulesSnapshotJSON: rules.Snapshot(), InputPrompt: msg.Content, ParsedJSON: string(b), RawResponse: string(b), Status: "completed", StartedAt: now, FinishedAt: now}

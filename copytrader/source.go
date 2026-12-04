@@ -22,7 +22,8 @@ type SourceSegment struct {
 	// GateScope narrows the condition/negation gates for a jonzi native card to
 	// its English status line(s) and Trade details block. The author's free-text
 	// reasoning and the translated position-sizing text are not instructions.
-	GateScope string `json:"-"`
+	GateScope     string `json:"-"`
+	alwayswinBody bool
 }
 
 type SourceMedia struct{ URL, SourceID, Role string }
@@ -73,6 +74,11 @@ var sourceBreakeven = regexp.MustCompile(`(?i)(成本.*[損损]|[損损].*成本
 
 func BuildSourceSegments(msg *store.DiscordMessage, profile string) []SourceSegment {
 	segments := buildBodySourceSegments(msg.Content, profile)
+	if profile == alwayswinProfile {
+		for i := range segments {
+			segments[i].alwayswinBody = segments[i].ID == "body" && segments[i].Role == "current"
+		}
+	}
 	if profile == "jonzi_v1" {
 		for i := range segments {
 			if segments[i].ID == "body" {
@@ -91,7 +97,9 @@ func BuildSourceSegments(msg *store.DiscordMessage, profile string) []SourceSegm
 		// original post time (never EditedAt), and require corroborating context.
 		ts, err := time.Parse(time.RFC3339, embed.Timestamp)
 		old := err == nil && msg.MessageTimestamp.Sub(ts) > time.Minute
-		if msg.ReplyToMessageID != "" && old {
+		if profile == alwayswinProfile {
+			segment.Role, segment.Reason = "reference", "Alwayswin embeds quote historical signals"
+		} else if msg.ReplyToMessageID != "" && old {
 			segment.Role, segment.Reason = "reference", "older card in a reply"
 		} else if old && (splitQuotedSources(profile) || embed.Author != nil) && (sourceProfit.MatchString(msg.Content) || sourceManagement.MatchString(msg.Content)) && !sourceOpen.MatchString(msg.Content) {
 			segment.Role, segment.Reason = "reference", "attributed older card accompanying a current message"
@@ -692,7 +700,19 @@ func ValidateActionEvidenceDetailed(ins *SourceInterpretation, segments []Source
 	if matchesSourceCue(sourceActionNegation, scope) {
 		return SkipSourceEvidence, "current evidence negates the parsed action", nil
 	}
-	if !segmentCarriesAction(ins, scope) || (opening && matchesSourceCue(sourceNegation, scope)) {
+	carriesAction := segmentCarriesAction(ins, scope)
+	if !carriesAction && s.alwayswinBody && !opening {
+		// English-only closes and labelled TP updates have no generic management
+		// verb. Verify the same exact grammar against the archived current body.
+		det := interpretAlwayswin(&store.DiscordMessage{Content: s.Text, ReplyToMessageID: ins.TradeReference.ReplyMessageID})
+		for _, target := range det.Flatten() {
+			if target.IsActionable() && target.Action == ins.Action && (target.Symbol == ins.Symbol || (target.Symbol == "" && ins.TradeReference.ReplyMessageID != "")) && target.Direction == ins.Direction {
+				carriesAction = true
+				break
+			}
+		}
+	}
+	if !carriesAction || (opening && matchesSourceCue(sourceNegation, scope)) {
 		if opening {
 			return SkipSourceEvidence, "current evidence lacks an unambiguous open/add instruction", nil
 		}

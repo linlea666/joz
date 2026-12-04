@@ -212,6 +212,9 @@ func (c *CopyTradingConfig) Validate() error {
 	if c.ReasoningEffort != "" {
 		return fmt.Errorf("reasoning_effort is reserved and not supported")
 	}
+	if c.InterpretationProfile == alwayswinProfile && c.SourceMode == "chroma" {
+		return fmt.Errorf("Alwayswin requires direct channel messages")
+	}
 	if _, ok := LookupInterpretationPreset(c.InterpretationProfile); !ok {
 		return fmt.Errorf("unknown interpretation_profile %q", c.InterpretationProfile)
 	}

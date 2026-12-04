@@ -1,0 +1,7 @@
+[
+  {"body":"Short $BTC 30x\nSl 62700\nEntry 61400\nTp1 59500\nTp2 57000\nTP3 55500","entry":61400,"targets":[59500,57000,55500]},
+  {"body":"Short $BTC 30x\nSl 62700\nEntry 61280\nTp1 59500\nTp2 57000\nTP3 55500","entry":61280,"targets":[59500,57000,55500]},
+  {"body":"$BTC short 30x\nEntry 61600\nSl 62000\nTp 60700","entry":61600,"targets":[60700]},
+  {"body":"Short $ETH 30x\nSl 1750\nEntry 1712\nTp1 1600\nTP2 1500","entry":1712,"targets":[1600,1500]},
+  {"body":"Short $ETH\nEntry 1825\nSl 1870\nTp 1760\nTp 1700\nTp3 1600\nTp4 1500","entry":1825,"targets":[1760,1700,1600,1500]}
+]

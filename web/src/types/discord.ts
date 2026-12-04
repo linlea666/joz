@@ -69,7 +69,12 @@ export interface CopyTradingConfig {
   primary_channel_id: string
   source_author_ids?: string[]
   channel_notes?: string
-  interpretation_profile?: 'default' | 'tyler_v1' | 'cmm_v1' | 'jonzi_v1'
+  interpretation_profile?:
+    | 'default'
+    | 'tyler_v1'
+    | 'cmm_v1'
+    | 'jonzi_v1'
+    | 'alwayswin_v1'
   entry_policy?:
     | 'legacy'
     | 'market_reference_split'

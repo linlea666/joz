@@ -52,6 +52,12 @@ vi.mock('../../lib/api', () => ({
         },
       },
       {
+        id: 'alwayswin_v1',
+        name: 'Alwayswin',
+        description: '完整卡',
+        recommended_config: { channel_notes: 'Alwayswin 画像' },
+      },
+      {
         id: 'jonzi_v1',
         name: 'jonzi',
         description: '原卡编辑与中英重复',
@@ -291,6 +297,28 @@ describe('copy-trading opt-in settings', () => {
 })
 
 describe('author preset recommendations', () => {
+  it('preserves the account rules when selecting Alwayswin', async () => {
+    const save = setup('okx', 'legacy', 'by_loss', undefined, {
+      default_reduce_ratio: 27,
+      market_dual_price_mode: 'reject',
+    })
+    await screen.findByRole('option', { name: 'Alwayswin' })
+    fireEvent.change(screen.getByLabelText('作者风格预设'), {
+      target: { value: 'alwayswin_v1' },
+    })
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      {
+        interpretation_profile: 'alwayswin_v1',
+        default_reduce_ratio: 27,
+        market_dual_price_mode: 'reject',
+        entry_policy: 'legacy',
+        channel_notes: 'Alwayswin 画像',
+      }
+    )
+  })
   it.each(['cmm_v1', 'tyler_v1', 'jonzi_v1'])(
     'applies %s only to editable recommended fields',
     async (profile) => {

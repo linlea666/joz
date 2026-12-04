@@ -22,6 +22,9 @@ func InterpretKnownSource(msg *store.DiscordMessage, sources []SourceSegment, pr
 }
 
 func interpretKnownVersion(msg *store.DiscordMessage, sources []SourceSegment, profile string, version int) *SourceInterpretation {
+	if profile == alwayswinProfile {
+		return interpretAlwayswin(msg)
+	}
 	if version < 4 || profile != "tyler_v1" {
 		return interpretKnownSourceLegacy(msg, sources, profile)
 	}

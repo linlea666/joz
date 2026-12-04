@@ -211,6 +211,25 @@ func (s *DiscordMessageStore) GetRecentByChannel(channelID string, since time.Ti
 	return msgs, err
 }
 
+// MirrorCandidates normally looks strictly backwards in source time. On live
+// out-of-order delivery also include a later sibling already claimed by this
+// trader. A historical replay must never look ahead into the live ledger.
+func (s *DiscordMessageStore) MirrorCandidates(traderID string, msg *DiscordMessage, window time.Duration, dryRun bool) ([]DiscordMessage, error) {
+	earlier := "(message_timestamp < ? OR (message_timestamp = ? AND message_id < ?))"
+	args := []any{msg.MessageTimestamp, msg.MessageTimestamp, msg.MessageID}
+	if !dryRun {
+		earlier += " OR EXISTS (SELECT 1 FROM copytrade_actions a WHERE a.trader_id = ? AND a.message_id = discord_messages.message_id AND a.action = 'OPEN')"
+		args = append(args, traderID)
+	}
+	var rows []DiscordMessage
+	err := s.db.Select("message_id,content").
+		Where("channel_id = ? AND author_id = ? AND message_id <> ?", msg.ChannelID, msg.AuthorID, msg.MessageID).
+		Where("message_timestamp BETWEEN ? AND ?", msg.MessageTimestamp.Add(-window), msg.MessageTimestamp.Add(window)).
+		Where("edited_at IS NULL OR edited_at <= ?", msg.MessageTimestamp).
+		Where("("+earlier+")", args...).Find(&rows).Error
+	return rows, err
+}
+
 // CleanOldMessages removes terminal messages (done/skipped/failed) older than
 // the retention window. Pending/processing rows are never removed; replay is
 // driven by the ingest/delivery tables, so deleting old skipped baseline rows

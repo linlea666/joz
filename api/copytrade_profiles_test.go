@@ -35,10 +35,16 @@ func TestCopyTradeProfileCatalogAuthenticatedAndReadOnly(t *testing.T) {
 	var result struct {
 		Profiles []copytrader.InterpretationPreset `json:"profiles"`
 	}
-	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Profiles) != 4 {
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Profiles) != 5 {
 		t.Fatal(w.Body.String())
 	}
 	for _, p := range result.Profiles {
+		if p.ID == "alwayswin_v1" {
+			if p.Recommended.Notes == "" || p.Recommended.ReduceRatio != 0 || p.Recommended.DualPriceMode != "" {
+				t.Fatal("Alwayswin may only recommend notes", p)
+			}
+			continue
+		}
 		if p.ID != "default" && (p.Recommended.Notes == "" || p.Description == "" || p.Recommended.ReduceRatio != 50) {
 			t.Fatal("incomplete catalog", p)
 		}
