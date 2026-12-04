@@ -79,16 +79,17 @@ func (at *AutoTrader) runCopyTradingMode() error {
 	}
 
 	engine := copytrader.NewEngine(copytrader.EngineParams{
-		TraderID:   at.id,
-		TraderName: at.name,
-		UserID:     at.userID,
-		Config:     cfg,
-		Store:      at.store,
-		LLM:        at.mcpClient,
-		ModelID:    at.config.CustomModelName,
-		Provider:   at.aiModel,
-		Exchange:   at.trader,
-		Source:     poller,
+		TraderID:     at.id,
+		TraderName:   at.name,
+		UserID:       at.userID,
+		Config:       cfg,
+		Store:        at.store,
+		LLM:          at.mcpClient,
+		ModelID:      at.config.CustomModelName,
+		Provider:     at.aiModel,
+		Exchange:     at.trader,
+		ExchangeType: at.config.Exchange,
+		Source:       poller,
 	})
 	at.copyLifecycleMu.Lock()
 	if err := engine.Start(); err != nil {

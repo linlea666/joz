@@ -46,6 +46,9 @@ func validationCheck(ins *SourceInterpretation, price float64) ReplayCheck {
 }
 
 func (e *Engine) replayChecks(ins *SourceInterpretation) (ReplayEvaluation, string, string) {
+	return e.replayInstrumentChecks(ins, false)
+}
+func (e *Engine) replayInstrumentChecks(ins *SourceInterpretation, gold bool) (ReplayEvaluation, string, string) {
 	ev := uncheckedReplay(ins)
 	if !ins.IsActionable() {
 		ev.Parameters = validationCheck(ins, 0)
@@ -55,7 +58,7 @@ func (e *Engine) replayChecks(ins *SourceInterpretation) (ReplayEvaluation, stri
 		ev.Parameters.Status = "not_required"
 		return ev, VerdictSkip, ev.Parameters.Detail
 	}
-	canonical, err := ResolveInstrument(ins.Symbol)
+	canonical, err := resolveMessageInstrument(ins.Symbol, gold)
 	if err != nil {
 		ev.Parameters = ReplayCheck{Status: "failed", Code: string(SkipUnsupportedInstrument), Detail: err.Error()}
 		return ev, VerdictSkip, ev.Parameters.Detail

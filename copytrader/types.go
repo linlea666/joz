@@ -157,7 +157,8 @@ type ActionEvidence struct {
 // SourceInterpretation is the standard output of AI signal parsing.
 // It answers exactly one question: "what did the author say?".
 type SourceInterpretation struct {
-	NotificationKind string `json:"-"` // verified in the source layer, never trusted from AI
+	PriceEvidence    []GoldPriceEvidence `json:"price_evidence,omitempty"`
+	NotificationKind string              `json:"-"` // verified in the source layer, never trusted from AI
 
 	Classification Classification `json:"classification"`
 	Action         Action         `json:"action"`

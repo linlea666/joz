@@ -235,6 +235,13 @@ export function TraderConfigModal({
   }, [isOpen, traderData, isEditMode, availableModels, availableExchanges])
 
   if (!isOpen) return null
+  const goldAvailable =
+    copyConfig.interpretation_profile === 'alwayswin_v1' &&
+    copyConfig.parse_images &&
+    copyConfig.source_mode !== 'chroma' &&
+    availableExchanges
+      .find((ex) => ex.id === formData.exchange_id)
+      ?.exchange_type?.toLowerCase() === 'okx'
   const splitAvailable =
     copyConfig.risk_mode === 'by_loss' &&
     availableExchanges
@@ -371,6 +378,7 @@ export function TraderConfigModal({
           ...applyNumericInputs(copyConfig, numericInputs),
           // The executor always rejects duplicate opens; the flag is not a
           // real switch, so never submit it as off.
+          alwayswin_okx_gold: goldAvailable && !!copyConfig.alwayswin_okx_gold,
           duplicate_open_protection: true,
           entry_timeout_minutes: entryTimeoutMinutes,
           primary_channel_id: copyConfig.primary_channel_id.trim(),
@@ -1164,6 +1172,23 @@ export function TraderConfigModal({
                   </p>
                 </div>
 
+                {goldAvailable && (
+                  <label className="flex items-center gap-2 text-sm text-nofx-text">
+                    <input
+                      type="checkbox"
+                      checked={!!copyConfig.alwayswin_okx_gold}
+                      onChange={(ev) =>
+                        handleCopyConfigChange(
+                          'alwayswin_okx_gold',
+                          ev.target.checked
+                        )
+                      }
+                    />
+                    {language === 'zh'
+                      ? '允许 AI 解读黄金图文并跟单至 OKX XAU 永续'
+                      : 'Allow AI gold signals to trade the OKX XAU perpetual'}
+                  </label>
+                )}
                 {/* Toggles */}
                 <div className="grid grid-cols-2 gap-3">
                   {(

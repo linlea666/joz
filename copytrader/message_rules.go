@@ -13,6 +13,7 @@ import (
 const MessageRulesVersion = 4
 
 type MessageRules struct {
+	AlwayswinGold        bool     `json:"alwayswin_okx_gold,omitempty"`
 	ParseImages          bool     `json:"parse_images"`
 	SignalContextEnabled bool     `json:"signal_context_enabled"`
 	SendPositionSnapshot bool     `json:"send_position_snapshot"`
@@ -39,7 +40,7 @@ func (c *CopyTradingConfig) MessageRules() MessageRules {
 	if profile == "" {
 		profile = "default"
 	}
-	return MessageRules{ParseImages: c.ParseImages, SignalContextEnabled: c.SignalContextEnabled, SendPositionSnapshot: c.SendPositionSnapshot, SourceMode: c.SourceMode, SourceChannels: c.ListenChannels(), AuthorIDs: c.SourceAuthorIDs, AuthorNames: c.SourceAuthorNames, ContextDays: c.ContextLookbackDays, Version: MessageRulesVersion, Profile: profile, Notes: c.ChannelNotes, DualPriceMode: c.MarketDualPriceMode, ReduceRatio: c.ReduceRatio(), EntryPolicy: policy}
+	return MessageRules{AlwayswinGold: c.AlwayswinGold, ParseImages: c.ParseImages, SignalContextEnabled: c.SignalContextEnabled, SendPositionSnapshot: c.SendPositionSnapshot, SourceMode: c.SourceMode, SourceChannels: c.ListenChannels(), AuthorIDs: c.SourceAuthorIDs, AuthorNames: c.SourceAuthorNames, ContextDays: c.ContextLookbackDays, Version: MessageRulesVersion, Profile: profile, Notes: c.ChannelNotes, DualPriceMode: c.MarketDualPriceMode, ReduceRatio: c.ReduceRatio(), EntryPolicy: policy}
 }
 func (r MessageRules) Snapshot() string { b, _ := json.Marshal(r); return string(b) }
 func (e *Engine) rulesForSignal(signalID string) (MessageRules, error) {

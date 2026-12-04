@@ -62,6 +62,7 @@ type CopyTradingConfig struct {
 	DefaultReduceRatio    *float64 `json:"default_reduce_ratio,omitempty"`
 
 	// AI parsing
+	AlwayswinGold        bool `json:"alwayswin_okx_gold,omitempty"`
 	ParseImages          bool `json:"parse_images"`
 	SendPositionSnapshot bool `json:"send_position_snapshot"`
 	SignalContextEnabled bool `json:"signal_context_enabled"`
@@ -269,6 +270,9 @@ func (c *CopyTradingConfig) Validate() error {
 func (c *CopyTradingConfig) ValidateExchange(exchangeType string) error {
 	if err := c.Validate(); err != nil {
 		return err
+	}
+	if c.AlwayswinGold && (c.InterpretationProfile != alwayswinProfile || !strings.EqualFold(exchangeType, "okx") || !c.ParseImages || c.SourceMode == "chroma") {
+		return fmt.Errorf("Alwayswin 黄金图文跟单需要 OKX、Alwayswin 预设和图片解析")
 	}
 	// Copy trading needs precise exit/stop recovery that is only implemented
 	// and exercised for these venues; others would run without it.

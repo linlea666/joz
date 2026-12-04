@@ -297,6 +297,24 @@ describe('copy-trading opt-in settings', () => {
 })
 
 describe('author preset recommendations', () => {
+  it('requires explicit opt-in for OKX gold charts', async () => {
+    const save = setup('okx', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'alwayswin_v1',
+      parse_images: true,
+    })
+    const toggle = await screen.findByRole('checkbox', { name: /OKX XAU/ })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      {
+        alwayswin_okx_gold: true,
+        risk_amount_usd: 15,
+      }
+    )
+  })
   it('preserves the account rules when selecting Alwayswin', async () => {
     const save = setup('okx', 'legacy', 'by_loss', undefined, {
       default_reduce_ratio: 27,

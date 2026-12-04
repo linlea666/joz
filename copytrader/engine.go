@@ -21,16 +21,17 @@ import (
 
 // EngineParams wires an Engine to its dependencies.
 type EngineParams struct {
-	TraderID   string
-	TraderName string
-	UserID     string
-	Config     *CopyTradingConfig
-	Store      *store.Store
-	LLM        mcp.AIClient
-	ModelID    string // for AI run records
-	Provider   string
-	Exchange   types.Trader
-	Source     discord.Source
+	ExchangeType string
+	TraderID     string
+	TraderName   string
+	UserID       string
+	Config       *CopyTradingConfig
+	Store        *store.Store
+	LLM          mcp.AIClient
+	ModelID      string // for AI run records
+	Provider     string
+	Exchange     types.Trader
+	Source       discord.Source
 }
 
 // Engine runs copy trading for ONE trader: it consumes channel messages from
@@ -38,17 +39,18 @@ type EngineParams struct {
 // and executes through the exchange. All message handling for the trader is
 // strictly serial (messageMu); mu independently protects execution/reconciliation.
 type Engine struct {
-	traderID   string
-	traderName string
-	userID     string
-	cfg        *CopyTradingConfig
-	st         *store.Store
-	llm        mcp.AIClient
-	modelID    string
-	provider   string
-	source     discord.Source
-	exec       *Executor
-	events     *EventLogger
+	exchangeType string
+	traderID     string
+	traderName   string
+	userID       string
+	cfg          *CopyTradingConfig
+	st           *store.Store
+	llm          mcp.AIClient
+	modelID      string
+	provider     string
+	source       discord.Source
+	exec         *Executor
+	events       *EventLogger
 
 	messageMu sync.Mutex // preserves message order while the model is waiting
 	mu        sync.Mutex // serializes exchange operations and reconciliation only
@@ -92,17 +94,18 @@ func NewEngine(p EngineParams) *Engine {
 	}
 	events := NewEventLogger(p.Store, p.TraderID, p.Config.PrimaryChannelID)
 	e := &Engine{
-		traderID:   p.TraderID,
-		traderName: p.TraderName,
-		userID:     p.UserID,
-		cfg:        p.Config,
-		st:         p.Store,
-		llm:        p.LLM,
-		modelID:    p.ModelID,
-		provider:   p.Provider,
-		source:     p.Source,
-		exec:       NewExecutor(p.TraderID, p.Exchange, p.Store, events),
-		events:     events,
+		exchangeType: strings.ToLower(strings.TrimSpace(p.ExchangeType)),
+		traderID:     p.TraderID,
+		traderName:   p.TraderName,
+		userID:       p.UserID,
+		cfg:          p.Config,
+		st:           p.Store,
+		llm:          p.LLM,
+		modelID:      p.ModelID,
+		provider:     p.Provider,
+		source:       p.Source,
+		exec:         NewExecutor(p.TraderID, p.Exchange, p.Store, events),
+		events:       events,
 
 		posMissSeen:   make(map[string]bool),
 		closedRecheck: make(map[string]int),
@@ -445,7 +448,7 @@ func (e *Engine) processMessage(msg *store.DiscordMessage, isEdit bool) (pipelin
 		if pipelineErr != nil {
 			return
 		}
-		insSkip, insDetail, insErr := ValidateActionEvidenceDetailed(ins, sources)
+		insSkip, insDetail, insErr := checkMessageEvidence(ins, sources, e.goldMessage(rules, msg))
 		if insSkip == SkipNone && insErr == nil {
 			insSkip, insDetail, insErr = e.processInstruction(traceID, signalID, msg, ins)
 		}
@@ -613,7 +616,7 @@ func (e *Engine) processInstruction(traceID, signalID string, msg *store.Discord
 	marketPrice := 0.0
 	canonical := ""
 	if interp.Symbol != "" {
-		if c, rerr := ResolveInstrument(interp.Symbol); rerr == nil {
+		if c, rerr := resolveMessageInstrument(interp.Symbol, e.goldMessage(rules, msg)); rerr == nil {
 			canonical = c
 			if mp, perr := e.exec.ex.GetMarketPrice(canonical); perr == nil {
 				marketPrice = mp
@@ -639,6 +642,9 @@ func (e *Engine) processInstruction(traceID, signalID string, msg *store.Discord
 		}
 	}
 
+	if canonical == "XAUUSDT" && interp.IsActionable() && (interp.Action == ActionOpen || interp.Action == ActionAdd) && (!finite(marketPrice) || marketPrice <= 0) {
+		return SkipRiskRejected, "OKX XAU market price unavailable", nil
+	}
 	// Validation & classification gates.
 	skipReason, verr := ValidateInterpretation(interp, marketPrice)
 	if verr != nil {
@@ -800,7 +806,8 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 
 	// New frozen rules can recognize complete management text without network
 	// image/context requests. Execution still correlates and reads fresh state.
-	if rules.Version >= 4 && rules.SourceMode != "chroma" {
+	gold := e.goldMessage(rules, msg)
+	if !gold && rules.Version >= 4 && rules.SourceMode != "chroma" {
 		sources := e.messageSources(msg, rules.Profile)
 		if known := interpretKnownVersion(msg, sources, rules.Profile, rules.Version); known != nil {
 			known = applySourcePolicyVersion(known, msg, sources, rules.Profile, rules.Version)
@@ -905,10 +912,23 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		RecentSignals:  recent,
 		Positions:      positions,
 	})
+	if gold {
+		for _, part := range imageParts {
+			if part.ImageURL != nil {
+				part.ImageURL.Detail = "high"
+			}
+		}
+	}
 	t.promptMs = time.Since(promptStart).Milliseconds()
 
 	// Build the LLM request (multimodal when images are present).
-	messages := []mcp.Message{mcp.NewSystemMessage(SystemPrompt)}
+	systemPrompt := SystemPrompt
+	promptVersion := PromptVersion
+	if gold {
+		systemPrompt += "\n\n" + alwayswinGoldPrompt
+		promptVersion += "-alwayswin-gold-v1"
+	}
+	messages := []mcp.Message{mcp.NewSystemMessage(systemPrompt)}
 	if len(imageParts) > 0 {
 		parts := append([]mcp.ContentPart{mcp.NewTextPart(userPrompt)}, imageParts...)
 		messages = append(messages, mcp.NewMultimodalUserMessage(parts...))
@@ -923,9 +943,9 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		MessageID:         msg.MessageID,
 		Model:             e.modelID,
 		Provider:          e.provider,
-		PromptVersion:     PromptVersion,
+		PromptVersion:     promptVersion,
 		RulesSnapshotJSON: rules.Snapshot(),
-		SystemPrompt:      SystemPrompt,
+		SystemPrompt:      systemPrompt,
 		InputPrompt:       userPrompt,
 		ImageCount:        imageCount,
 		StartedAt:         time.Now().UTC(),
@@ -935,7 +955,7 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	var raw string
 	var callErr error
 	known := InterpretChromaNotification(msg, rules)
-	if known == nil {
+	if known == nil && !gold {
 		known = interpretKnownVersion(msg, sources, rules.Profile, rules.Version)
 	}
 	if known != nil {
@@ -1002,7 +1022,9 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		return nil, run, t, fmt.Errorf("interpretation parse failed: %w", perr)
 	}
 	interp = ApplyNotificationPolicy(interp, msg, rules)
-	interp = applySourcePolicyVersion(interp, msg, sources, rules.Profile, rules.Version)
+	if !gold {
+		interp = applySourcePolicyVersion(interp, msg, sources, rules.Profile, rules.Version)
+	}
 	interp = ApplyMessageRules(interp, msg, sources, rules)
 	for _, ins := range interp.Flatten() {
 		if ins.ActionEvidence != nil && strings.HasSuffix(ins.ActionEvidence.SourceID, ":image") {
@@ -1012,6 +1034,9 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 				}
 			}
 		}
+	}
+	if gold {
+		interp = verifyGoldInterpretation(interp, sources, imageParts)
 	}
 	parsedJSON, _ := json.Marshal(interp)
 	run.ParsedJSON = string(parsedJSON)
