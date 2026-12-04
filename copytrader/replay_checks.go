@@ -1,7 +1,6 @@
 package copytrader
 
 import (
-	"errors"
 	"fmt"
 	"nofx/trader/types"
 	"time"
@@ -92,20 +91,7 @@ func (e *Engine) replayChecks(ins *SourceInterpretation) (ReplayEvaluation, stri
 	if newRisk {
 		if reader, ok := e.exec.ex.(types.MarketRulesReader); ok {
 			rules, err := reader.MarketRules(canonical)
-			switch {
-			case rules != nil && rules.Status != "TRADING":
-				ev.Contract = ReplayCheck{Status: "failed", Code: "CONTRACT_NOT_TRADING", Detail: rules.Status}
-			case rules != nil && err != nil:
-				ev.Contract = ReplayCheck{Status: "failed", Code: "CONTRACT_RULES_REJECTED", Detail: err.Error()}
-			case errors.Is(err, types.ErrInstrumentUnavailable):
-				ev.Contract = ReplayCheck{Status: "failed", Code: "CONTRACT_UNAVAILABLE", Detail: err.Error()}
-			case err != nil:
-				ev.Contract = ReplayCheck{Status: "unavailable", Code: "CONTRACT_CHECK_FAILED", Detail: err.Error()}
-			case rules == nil:
-				ev.Contract = ReplayCheck{Status: "unavailable", Code: "EMPTY_CONTRACT_RULES"}
-			default:
-				ev.Contract = ReplayCheck{Status: "passed", Detail: rules.Status}
-			}
+			ev.Contract = contractStatusCheck(rules, err)
 		}
 	}
 	if !needsMarket {

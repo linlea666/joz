@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"nofx/logger"
+	"nofx/trader/types"
 	"strconv"
 	"time"
 )
@@ -131,7 +132,7 @@ func (t *OKXTrader) getInstrument(symbol string) (*OKXInstrument, error) {
 
 	// Check cache
 	t.instrumentsCacheMutex.RLock()
-	if inst, ok := t.instrumentsCache[instId]; ok && time.Since(t.instrumentsCacheTime) < 5*time.Minute {
+	if inst, ok := t.instrumentsCache[instId]; ok && time.Since(inst.fetchedAt) < 5*time.Minute {
 		t.instrumentsCacheMutex.RUnlock()
 		return inst, nil
 	}
@@ -145,6 +146,7 @@ func (t *OKXTrader) getInstrument(symbol string) (*OKXInstrument, error) {
 	}
 
 	var instruments []struct {
+		State    string `json:"state"`
 		InstId   string `json:"instId"`
 		CtVal    string `json:"ctVal"`
 		CtMult   string `json:"ctMult"`
@@ -160,10 +162,13 @@ func (t *OKXTrader) getInstrument(symbol string) (*OKXInstrument, error) {
 	}
 
 	if len(instruments) == 0 {
-		return nil, fmt.Errorf("instrument info not found: %s", instId)
+		return nil, fmt.Errorf("%w: %s", types.ErrInstrumentUnavailable, instId)
 	}
 
 	inst := instruments[0]
+	if len(instruments) != 1 || inst.InstId != instId {
+		return nil, fmt.Errorf("unexpected instrument response for %s", instId)
+	}
 	ctVal, _ := strconv.ParseFloat(inst.CtVal, 64)
 	ctMult, _ := strconv.ParseFloat(inst.CtMult, 64)
 	lotSz, _ := strconv.ParseFloat(inst.LotSz, 64)
@@ -172,20 +177,22 @@ func (t *OKXTrader) getInstrument(symbol string) (*OKXInstrument, error) {
 	tickSz, _ := strconv.ParseFloat(inst.TickSz, 64)
 
 	instrument := &OKXInstrument{
-		InstID:   inst.InstId,
-		CtVal:    ctVal,
-		CtMult:   ctMult,
-		LotSz:    lotSz,
-		MinSz:    minSz,
-		MaxMktSz: maxMktSz,
-		TickSz:   tickSz,
-		CtType:   inst.CtType,
+		InstID:    inst.InstId,
+		State:     inst.State,
+		fetchedAt: time.Now(),
+		CtVal:     ctVal,
+		CtMult:    ctMult,
+		LotSz:     lotSz,
+		MinSz:     minSz,
+		MaxMktSz:  maxMktSz,
+		TickSz:    tickSz,
+		CtType:    inst.CtType,
 	}
 
 	// Update cache
 	t.instrumentsCacheMutex.Lock()
 	t.instrumentsCache[instId] = instrument
-	t.instrumentsCacheTime = time.Now()
+
 	t.instrumentsCacheMutex.Unlock()
 
 	return instrument, nil

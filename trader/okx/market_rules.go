@@ -15,5 +15,17 @@ func (t *OKXTrader) MarketRules(symbol string) (*types.ManagedMarketRules, error
 	if i.CtVal <= 0 || i.LotSz <= 0 || i.TickSz <= 0 {
 		return nil, fmt.Errorf("incomplete market rules for %s", symbol)
 	}
-	return &types.ManagedMarketRules{Symbol: symbol, QuantityStep: types.SanitizeBaseQuantity(i.LotSz * i.CtVal), MinQuantity: types.SanitizeBaseQuantity(i.MinSz * i.CtVal), MarketQuantityStep: types.SanitizeBaseQuantity(i.LotSz * i.CtVal), MarketMinQuantity: types.SanitizeBaseQuantity(i.MinSz * i.CtVal), MarketMaxQuantity: types.SanitizeBaseQuantity(i.MaxMktSz * i.CtVal), PriceTick: i.TickSz}, nil
+	status := ""
+	if i.State == "live" {
+		status = "TRADING"
+	} else if i.State != "" {
+		status = "OKX:" + i.State
+	}
+	step := types.SanitizeBaseQuantity(i.LotSz * i.CtVal)
+	minimum := types.SanitizeBaseQuantity(i.MinSz * i.CtVal)
+	return &types.ManagedMarketRules{
+		Status: status, Symbol: symbol, PriceTick: i.TickSz,
+		QuantityStep: step, MarketQuantityStep: step, MinQuantity: minimum, MarketMinQuantity: minimum,
+		MarketMaxQuantity: types.SanitizeBaseQuantity(i.MaxMktSz * i.CtVal),
+	}, nil
 }

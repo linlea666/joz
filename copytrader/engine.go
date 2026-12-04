@@ -1223,10 +1223,8 @@ func (e *Engine) routeOpen(traceID, signalID string, msg *store.DiscordMessage, 
 	if e.cfg.Paused {
 		return SkipPaused, nil
 	}
-	if _, ok := e.exec.ex.(types.ManagedOrderTrader); ok {
-		if err := e.checkEntryContract(traceID, signalID, msg.MessageID, canonical); err != nil {
-			return SkipUnsupportedInstrument, err
-		}
+	if err := e.checkEntryContract(traceID, signalID, msg.MessageID, canonical); err != nil {
+		return SkipUnsupportedInstrument, err
 	}
 	// Duplicate protection: an active trade on this symbol+direction already exists.
 	if e.cfg.DuplicateOpenProtection {

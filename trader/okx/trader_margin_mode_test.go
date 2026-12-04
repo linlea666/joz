@@ -19,7 +19,8 @@ type capturedRequest struct {
 }
 
 type recordingTransport struct {
-	requests []capturedRequest
+	requests        []capturedRequest
+	instrumentState string
 }
 
 func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -43,7 +44,7 @@ func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 	switch req.URL.Path {
 	case okxInstrumentsPath:
-		response = `{"code":"0","msg":"","data":[{"instId":"BTC-USDT-SWAP","ctVal":"0.01","ctMult":"1","lotSz":"1","minSz":"1","maxMktSz":"100000","tickSz":"0.1","ctType":"linear"}]}`
+		response = `{"code":"0","msg":"","data":[{"instId":"BTC-USDT-SWAP","ctVal":"0.01","ctMult":"1","lotSz":"1","minSz":"1","maxMktSz":"100000","tickSz":"0.1","ctType":"linear","state":"` + rt.instrumentState + `"}]}`
 	case okxOrderPath:
 		response = `{"code":"0","msg":"","data":[{"ordId":"123","clOrdId":"abc","sCode":"0","sMsg":""}]}`
 	}
@@ -75,9 +76,8 @@ func newTestOKXTrader(rt *recordingTransport, isCrossMargin bool) *OKXTrader {
 		httpClient: &http.Client{
 			Transport: rt,
 		},
-		cacheDuration:        15 * time.Second,
-		instrumentsCache:     make(map[string]*OKXInstrument),
-		instrumentsCacheTime: time.Now(),
+		cacheDuration:    15 * time.Second,
+		instrumentsCache: make(map[string]*OKXInstrument),
 	}
 }
 

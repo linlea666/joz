@@ -63,7 +63,6 @@ type OKXTrader struct {
 
 	// Instrument info cache
 	instrumentsCache      map[string]*OKXInstrument
-	instrumentsCacheTime  time.Time
 	instrumentsCacheMutex sync.RWMutex
 
 	// Cache duration
@@ -72,14 +71,16 @@ type OKXTrader struct {
 
 // OKXInstrument OKX instrument info
 type OKXInstrument struct {
-	InstID   string  // Instrument ID
-	CtVal    float64 // Contract value
-	CtMult   float64 // Contract multiplier
-	LotSz    float64 // Minimum order size
-	MinSz    float64 // Minimum order size
-	MaxMktSz float64 // Maximum market order size
-	TickSz   float64 // Minimum price increment
-	CtType   string  // Contract type
+	State     string
+	fetchedAt time.Time
+	InstID    string  // Instrument ID
+	CtVal     float64 // Contract value
+	CtMult    float64 // Contract multiplier
+	LotSz     float64 // Minimum order size
+	MinSz     float64 // Minimum order size
+	MaxMktSz  float64 // Maximum market order size
+	TickSz    float64 // Minimum price increment
+	CtType    string  // Contract type
 }
 
 // OKXResponse OKX API response
