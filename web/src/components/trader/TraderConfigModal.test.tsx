@@ -346,6 +346,85 @@ describe('author preset recommendations', () => {
       JSON.parse(save.mock.calls[0][0].copy_trading_config).alwayswin_ai
     ).toBe(false)
   })
+  it('edits the provisional stop only while the Alwayswin AI reading is on', async () => {
+    const save = setup('binance', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'alwayswin_v1',
+    })
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'AI 理解作者意图',
+    })
+    expect(
+      screen.queryByLabelText('未带止损时的临时止损 %（0 为关闭）')
+    ).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(
+      screen.getByText(
+        /没有止损的开仓先按此百分比挂止损，作者补发后自动替换；超时发邮件提醒/
+      )
+    ).toBeInTheDocument()
+    fireEvent.change(
+      screen.getByLabelText('未带止损时的临时止损 %（0 为关闭）'),
+      { target: { value: '12' } }
+    )
+    expect(screen.getByRole('button', { name: '保存修改' })).toBeDisabled()
+    fireEvent.change(
+      screen.getByLabelText('未带止损时的临时止损 %（0 为关闭）'),
+      { target: { value: '3' } }
+    )
+    fireEvent.change(screen.getByLabelText('未补止损提醒（分钟）'), {
+      target: { value: '20' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      {
+        alwayswin_ai: true,
+        alwayswin_provisional_sl_pct: 3,
+        alwayswin_provisional_sl_alert_minutes: 20,
+      }
+    )
+  })
+  it('submits the provisional stop as off when the AI reading is off', async () => {
+    const save = setup('binance', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'alwayswin_v1',
+      alwayswin_ai: true,
+      alwayswin_provisional_sl_pct: 3,
+      alwayswin_provisional_sl_alert_minutes: 20,
+    })
+    expect(
+      await screen.findByLabelText('未带止损时的临时止损 %（0 为关闭）')
+    ).toHaveValue(3)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'AI 理解作者意图' }))
+    expect(
+      screen.queryByLabelText('未带止损时的临时止损 %（0 为关闭）')
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      {
+        alwayswin_ai: false,
+        alwayswin_provisional_sl_pct: 0,
+        alwayswin_provisional_sl_alert_minutes: 0,
+      }
+    )
+  })
+  it('never submits the provisional stop for another preset', async () => {
+    const save = setup('binance', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'tyler_v1',
+      alwayswin_ai: true,
+      alwayswin_provisional_sl_pct: 3,
+      alwayswin_provisional_sl_alert_minutes: 20,
+    })
+    await screen.findByRole('button', { name: '保存修改' })
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      {
+        alwayswin_provisional_sl_pct: 0,
+        alwayswin_provisional_sl_alert_minutes: 0,
+      }
+    )
+  })
   it('preserves the account rules when selecting Alwayswin', async () => {
     const save = setup('okx', 'legacy', 'by_loss', undefined, {
       default_reduce_ratio: 27,

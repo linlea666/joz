@@ -190,6 +190,26 @@ func checkAlwayswinAIEvidence(ins *SourceInterpretation, sources []SourceSegment
 // before it is stored. Each instruction is checked on its own; one instrument
 // may not receive two entries from the same message.
 func verifyAlwayswinAIInterpretation(interp *SourceInterpretation, sources []SourceSegment, parts []mcp.ContentPart) *SourceInterpretation {
+	return verifyAlwayswinAIInterpretationPct(interp, sources, parts, 0)
+}
+
+// awAIStopWord: the English body states some stop. An entry from such a body
+// must carry that stop; a provisional stop never replaces one the model missed.
+var awAIStopWord = regexp.MustCompile(`(?i)\b(sl|stop|stops|stoploss|stop-loss)\b`)
+
+// verifyAlwayswinAIInterpretationPct is verifyAlwayswinAIInterpretation with
+// the frozen provisional stop percentage. With provisionalPct 0 it behaves
+// exactly like the original gate (an entry without a stop is rejected).
+func verifyAlwayswinAIInterpretationPct(interp *SourceInterpretation, sources []SourceSegment, parts []mcp.ContentPart, provisionalPct float64) *SourceInterpretation {
+	// The flag is set only below; a model can never request it.
+	if interp != nil {
+		interp.ProvisionalStop = false
+		for _, ins := range interp.Instructions {
+			if ins != nil {
+				ins.ProvisionalStop = false
+			}
+		}
+	}
 	if !interp.IsActionable() {
 		return interp
 	}
@@ -206,7 +226,7 @@ func verifyAlwayswinAIInterpretation(interp *SourceInterpretation, sources []Sou
 	images := suppliedImages(parts)
 	out := make([]*SourceInterpretation, 0, len(list))
 	for _, ins := range list {
-		out = append(out, verifyAlwayswinAIInstruction(ins, interp, sources, images, len(list) > 1))
+		out = append(out, verifyAlwayswinAIInstruction(ins, interp, sources, images, len(list) > 1, provisionalPct))
 	}
 	if len(list) == 1 {
 		return out[0]
@@ -215,7 +235,7 @@ func verifyAlwayswinAIInterpretation(interp *SourceInterpretation, sources []Sou
 	return interp
 }
 
-func verifyAlwayswinAIInstruction(ins, parent *SourceInterpretation, sources []SourceSegment, images map[string]bool, multi bool) *SourceInterpretation {
+func verifyAlwayswinAIInstruction(ins, parent *SourceInterpretation, sources []SourceSegment, images map[string]bool, multi bool, provisionalPct float64) *SourceInterpretation {
 	if !ins.IsActionable() {
 		return ins
 	}
@@ -235,11 +255,28 @@ func verifyAlwayswinAIInstruction(ins, parent *SourceInterpretation, sources []S
 		// match the current English body or a supplied image.
 		ins.PriceEvidence = append(append([]GoldPriceEvidence(nil), ins.PriceEvidence...), parent.PriceEvidence...)
 	}
-	checked := verifyAlwayswinInterpretation(ins, sources, images, alwayswinAIVerifyText, alwayswinNumbers)
+	text := alwayswinAIVerifyText
+	provisional := provisionalPct > 0 && ins.Action == ActionOpen && len(ins.StopLossLevels) == 0 && !alwayswinAIMentionsStop(ins, sources)
+	text.allowNoStop = provisional
+	checked := verifyAlwayswinInterpretation(ins, sources, images, text, alwayswinNumbers)
 	if checked != ins {
 		return reject(checked.Classification, checked.Reasoning)
 	}
+	ins.ProvisionalStop = provisional
 	return ins
+}
+
+// alwayswinAIMentionsStop reports whether the English body of the action's
+// source mentions a stop. Missing segments count as a mention (fail closed).
+func alwayswinAIMentionsStop(ins *SourceInterpretation, sources []SourceSegment) bool {
+	if ins.ActionEvidence == nil {
+		return true
+	}
+	s := findSourceSegment(sources, ins.ActionEvidence.SourceID)
+	if s == nil {
+		return true
+	}
+	return awAIStopWord.MatchString(alwayswinPrimary(s.Text))
 }
 
 // alwayswinTargetBehindMarket: a target already on the losing side of the live

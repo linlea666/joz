@@ -1,0 +1,76 @@
+[
+  {
+    "name": "two market entries without stops",
+    "content": "LONG $BTC and $ETH\n-----------------------\n做多 比特币(BTC) 和 以太坊(ETH)",
+    "model": {"classification":"SIGNAL","action":"OPEN","instructions":[
+      {"action":"OPEN","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"LONG $BTC and $ETH"}},
+      {"action":"OPEN","symbol":"ETH","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"LONG $BTC and $ETH"}}],"reasoning":"Long both now; stops not given."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "provisional": ["BTC", "ETH"]
+  },
+  {
+    "name": "long back without stops",
+    "content": "Long back $BTC and $ETH",
+    "model": {"classification":"SIGNAL","action":"OPEN","instructions":[
+      {"action":"OPEN","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Long back $BTC and $ETH"}},
+      {"action":"OPEN","symbol":"ETH","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Long back $BTC and $ETH"}}],"reasoning":"Re-enter longs."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "provisional": ["BTC", "ETH"]
+  },
+  {
+    "name": "limit entry without stop",
+    "content": "$ETH long at 1331",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"ETH","direction":"LONG","entry_orders":[{"order_type":"LIMIT","price":{"type":"FIXED","price":1331}}],"action_evidence":{"source_id":"body","text":"$ETH long at 1331"},"price_evidence":[{"role":"entry","price":1331,"source_id":"body","detail":"at 1331"}],"reasoning":"Limit long."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "provisional": ["ETH"]
+  },
+  {
+    "name": "add is never provisional",
+    "content": "Add more $BTC long",
+    "model": {"classification":"SIGNAL","action":"ADD","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Add more $BTC long"},"reasoning":"Add."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "pct3_reject": "Alwayswin entry requires an evidenced hard stop"
+  },
+  {
+    "name": "hedged entry",
+    "content": "Long $BTC if we reclaim 50k",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Long $BTC"},"reasoning":"Long."},
+    "pct0_reject": "conditional or a plan",
+    "pct3_reject": "conditional or a plan"
+  },
+  {
+    "name": "invented entry price",
+    "content": "Long $SOL at 140",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"SOL","direction":"LONG","entry_orders":[{"order_type":"LIMIT","price":{"type":"FIXED","price":145}}],"action_evidence":{"source_id":"body","text":"Long $SOL at 140"},"price_evidence":[{"role":"entry","price":145,"source_id":"body","detail":"at 145"}],"reasoning":"Long."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "pct3_reject": "Alwayswin entry price evidence missing from current author text"
+  },
+  {
+    "name": "stated stop the model missed",
+    "content": "Long $BTC\nSL below 41k",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Long $BTC"},"reasoning":"Long."},
+    "pct0_reject": "Alwayswin entry requires an evidenced hard stop",
+    "pct3_reject": "Alwayswin entry requires an evidenced hard stop"
+  },
+  {
+    "name": "unevidenced stop stays rejected",
+    "content": "Long $BTC\nSl 41000",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"BTC","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"stop_loss_levels":[{"price":{"type":"FIXED","price":40000}}],"action_evidence":{"source_id":"body","text":"Long $BTC"},"price_evidence":[{"role":"sl","price":40000,"source_id":"body","detail":"invented"}],"reasoning":"Long."},
+    "pct0_reject": "Alwayswin stop price evidence missing from current author text",
+    "pct3_reject": "Alwayswin stop price evidence missing from current author text"
+  },
+  {
+    "name": "model cannot request the flag",
+    "content": "Short $BTC\nSl 49000",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"BTC","direction":"SHORT","provisional_stop":true,"entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"stop_loss_levels":[{"price":{"type":"FIXED","price":49000}}],"action_evidence":{"source_id":"body","text":"Short $BTC"},"price_evidence":[{"role":"sl","price":49000,"source_id":"body","detail":"Sl 49000"}],"reasoning":"Short."},
+    "stopped": ["BTC"]
+  },
+  {
+    "name": "spot advice settles before the model",
+    "content": "Buy spot $ETH here",
+    "route": "spot",
+    "model": {"classification":"SIGNAL","action":"OPEN","symbol":"ETH","direction":"LONG","entry_orders":[{"order_type":"MARKET","price":{"type":"MARKET"}}],"action_evidence":{"source_id":"body","text":"Buy spot $ETH here"},"reasoning":"Buy."},
+    "pct0_reject": "spot buying or accumulation advice",
+    "pct3_reject": "spot buying or accumulation advice"
+  }
+]

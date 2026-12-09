@@ -151,6 +151,9 @@ export function TraderConfigModal({
   const [entryTimeoutInput, setEntryTimeoutInput] = useState(
     String(DEFAULT_COPY_TRADING_CONFIG.entry_timeout_minutes)
   )
+  // Alwayswin AI provisional stop settings, edited as text (blank means 0).
+  const [provisionalPctInput, setProvisionalPctInput] = useState('0')
+  const [provisionalAlertInput, setProvisionalAlertInput] = useState('0')
   // Numeric copy settings are edited as text: a cleared input stays blank
   // (and blocks saving) instead of silently becoming 0.
   const [numericInputs, setNumericInputs] = useState<CopyNumericInputs>(() =>
@@ -215,6 +218,12 @@ export function TraderConfigModal({
       setCopyConfig(parsedCopyConfig)
       setNumericInputs(numericInputsFromConfig(parsedCopyConfig))
       setEntryTimeoutInput(String(parsedCopyConfig.entry_timeout_minutes))
+      setProvisionalPctInput(
+        String(parsedCopyConfig.alwayswin_provisional_sl_pct ?? 0)
+      )
+      setProvisionalAlertInput(
+        String(parsedCopyConfig.alwayswin_provisional_sl_alert_minutes ?? 0)
+      )
     } else if (!isEditMode) {
       setFormData({
         trader_name: '',
@@ -231,6 +240,8 @@ export function TraderConfigModal({
       setEntryTimeoutInput(
         String(DEFAULT_COPY_TRADING_CONFIG.entry_timeout_minutes)
       )
+      setProvisionalPctInput('0')
+      setProvisionalAlertInput('0')
     }
   }, [isOpen, traderData, isEditMode, availableModels, availableExchanges])
 
@@ -262,6 +273,21 @@ export function TraderConfigModal({
     !Number.isSafeInteger(entryTimeoutMinutes) ||
     entryTimeoutMinutes < 0 ||
     entryTimeoutMinutes > 153722867
+
+  // Mirrors Go Validate: pct in [0,10], minutes an integer in [0,240].
+  const provisionalOn = alwayswinAIAvailable && !!copyConfig.alwayswin_ai
+  const provisionalPct =
+    provisionalPctInput.trim() === '' ? 0 : Number(provisionalPctInput)
+  const provisionalAlertMinutes =
+    provisionalAlertInput.trim() === '' ? 0 : Number(provisionalAlertInput)
+  const invalidProvisional =
+    provisionalOn &&
+    (!Number.isFinite(provisionalPct) ||
+      provisionalPct < 0 ||
+      provisionalPct > 10 ||
+      !Number.isSafeInteger(provisionalAlertMinutes) ||
+      provisionalAlertMinutes < 0 ||
+      provisionalAlertMinutes > 240)
 
   const invalidMessageRules =
     !Number.isFinite(copyConfig.default_reduce_ratio ?? 50) ||
@@ -343,6 +369,7 @@ export function TraderConfigModal({
       !onSave ||
       (isCopyTrading &&
         (invalidEntryTimeout ||
+          invalidProvisional ||
           invalidEntryPolicy ||
           invalidMessageRules ||
           unsupportedFields ||
@@ -383,6 +410,11 @@ export function TraderConfigModal({
           // real switch, so never submit it as off.
           alwayswin_okx_gold: goldAvailable && !!copyConfig.alwayswin_okx_gold,
           alwayswin_ai: alwayswinAIAvailable && !!copyConfig.alwayswin_ai,
+          // Only meaningful with the AI reading; otherwise always off.
+          alwayswin_provisional_sl_pct: provisionalOn ? provisionalPct : 0,
+          alwayswin_provisional_sl_alert_minutes: provisionalOn
+            ? provisionalAlertMinutes
+            : 0,
           duplicate_open_protection: true,
           entry_timeout_minutes: entryTimeoutMinutes,
           primary_channel_id: copyConfig.primary_channel_id.trim(),
@@ -1198,6 +1230,71 @@ export function TraderConfigModal({
                         ? '开启后，非固定卡片格式的消息交给已配置的模型解读，按原文证据校验后才执行；可能增加模型调用费用。'
                         : 'Messages outside the fixed card format are read by the configured model and executed only after evidence checks; this may add model costs.'}
                     </p>
+                    {copyConfig.alwayswin_ai && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                        <div>
+                          <label
+                            htmlFor="copy-provisional-sl-pct"
+                            className="text-sm text-nofx-text block mb-2"
+                          >
+                            {language === 'zh'
+                              ? '未带止损时的临时止损 %（0 为关闭）'
+                              : 'Provisional stop % when no stop is given (0 = off)'}
+                          </label>
+                          <input
+                            id="copy-provisional-sl-pct"
+                            type="number"
+                            min="0"
+                            max="10"
+                            step="any"
+                            value={provisionalPctInput}
+                            onChange={(e) =>
+                              setProvisionalPctInput(e.target.value)
+                            }
+                            aria-invalid={invalidProvisional}
+                            className="w-full px-3 py-2 bg-nofx-bg-lighter border border-nofx-gold/20 rounded text-nofx-text focus:border-nofx-gold focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="copy-provisional-sl-alert"
+                            className="text-sm text-nofx-text block mb-2"
+                          >
+                            {language === 'zh'
+                              ? '未补止损提醒（分钟）'
+                              : 'Missing-stop alert (minutes)'}
+                          </label>
+                          <input
+                            id="copy-provisional-sl-alert"
+                            type="number"
+                            min="0"
+                            max="240"
+                            step="1"
+                            value={provisionalAlertInput}
+                            onChange={(e) =>
+                              setProvisionalAlertInput(e.target.value)
+                            }
+                            aria-invalid={invalidProvisional}
+                            className="w-full px-3 py-2 bg-nofx-bg-lighter border border-nofx-gold/20 rounded text-nofx-text focus:border-nofx-gold focus:outline-none"
+                          />
+                        </div>
+                        <p className="text-xs text-nofx-text-muted sm:col-span-2">
+                          {language === 'zh'
+                            ? '没有止损的开仓先按此百分比挂止损，作者补发后自动替换；超时发邮件提醒（提醒分钟填 0 按 15 分钟）。'
+                            : 'Entries without a stop open with a stop at this percentage; the author’s later stop replaces it automatically. An email is sent if it is still missing after the delay (0 minutes = 15).'}
+                        </p>
+                        {invalidProvisional && (
+                          <p
+                            role="alert"
+                            className="text-xs text-nofx-danger sm:col-span-2"
+                          >
+                            {language === 'zh'
+                              ? '临时止损需在 0–10% 之间，提醒分钟需为 0–240 的整数。'
+                              : 'Provisional stop must be 0–10% and the alert delay an integer of 0–240 minutes.'}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {goldAvailable && (
@@ -1553,6 +1650,7 @@ export function TraderConfigModal({
                   (!copyConfig.primary_channel_id.trim() ||
                     invalidEntryPolicy ||
                     invalidEntryTimeout ||
+                    invalidProvisional ||
                     invalidMessageRules ||
                     unsupportedFields ||
                     hasCopyErrors))

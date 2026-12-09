@@ -76,7 +76,12 @@ func verifyGoldInterpretation(ins *SourceInterpretation, sources []SourceSegment
 }
 
 // awVerifyText keeps each caller's historical skip wording stable.
-type awVerifyText struct{ stop, entry, sl, tp string }
+// allowNoStop lets an entry without any stop through (Alwayswin AI
+// provisional stop); a stated but unevidenced stop is still rejected.
+type awVerifyText struct {
+	stop, entry, sl, tp string
+	allowNoStop         bool
+}
 
 var goldVerifyText = awVerifyText{
 	stop:  "gold entry requires one evidenced hard stop",
@@ -140,7 +145,8 @@ func verifyAlwayswinInterpretation(ins *SourceInterpretation, sources []SourceSe
 		return false
 	}
 	if ins.Action == ActionOpen || ins.Action == ActionAdd {
-		if len(ins.StopLossLevels) != 1 || ins.StopLossLevels[0].Price.Type != PriceFixed || ins.StopLossLevels[0].Conditional != "" {
+		noStop := text.allowNoStop && ins.Action == ActionOpen && len(ins.StopLossLevels) == 0
+		if !noStop && (len(ins.StopLossLevels) != 1 || ins.StopLossLevels[0].Price.Type != PriceFixed || ins.StopLossLevels[0].Conditional != "") {
 			return awSkip(ClassificationNeedsContext, text.stop)
 		}
 		for _, v := range ins.EntryOrders {

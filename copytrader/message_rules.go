@@ -30,6 +30,10 @@ type MessageRules struct {
 	Notes         string  `json:"channel_notes"`
 	DualPriceMode string  `json:"market_dual_price_mode"`
 	ReduceRatio   float64 `json:"default_reduce_ratio"`
+
+	// Frozen because it decides whether an Alwayswin AI entry without a stop
+	// passes interpretation; omitted when 0 so older snapshots are unchanged.
+	AlwayswinProvisionalSLPct float64 `json:"alwayswin_provisional_sl_pct,omitempty"`
 }
 
 func (c *CopyTradingConfig) MessageRules() MessageRules {
@@ -41,7 +45,7 @@ func (c *CopyTradingConfig) MessageRules() MessageRules {
 	if profile == "" {
 		profile = "default"
 	}
-	return MessageRules{AlwayswinGold: c.AlwayswinGold, AlwayswinAI: c.AlwayswinAI, ParseImages: c.ParseImages, SignalContextEnabled: c.SignalContextEnabled, SendPositionSnapshot: c.SendPositionSnapshot, SourceMode: c.SourceMode, SourceChannels: c.ListenChannels(), AuthorIDs: c.SourceAuthorIDs, AuthorNames: c.SourceAuthorNames, ContextDays: c.ContextLookbackDays, Version: MessageRulesVersion, Profile: profile, Notes: c.ChannelNotes, DualPriceMode: c.MarketDualPriceMode, ReduceRatio: c.ReduceRatio(), EntryPolicy: policy}
+	return MessageRules{AlwayswinGold: c.AlwayswinGold, AlwayswinAI: c.AlwayswinAI, AlwayswinProvisionalSLPct: c.AlwayswinProvisionalSLPct, ParseImages: c.ParseImages, SignalContextEnabled: c.SignalContextEnabled, SendPositionSnapshot: c.SendPositionSnapshot, SourceMode: c.SourceMode, SourceChannels: c.ListenChannels(), AuthorIDs: c.SourceAuthorIDs, AuthorNames: c.SourceAuthorNames, ContextDays: c.ContextLookbackDays, Version: MessageRulesVersion, Profile: profile, Notes: c.ChannelNotes, DualPriceMode: c.MarketDualPriceMode, ReduceRatio: c.ReduceRatio(), EntryPolicy: policy}
 }
 func (r MessageRules) Snapshot() string { b, _ := json.Marshal(r); return string(b) }
 func (e *Engine) rulesForSignal(signalID string) (MessageRules, error) {
@@ -59,7 +63,7 @@ func (e *Engine) rulesForSignal(signalID string) (MessageRules, error) {
 			if err = json.Unmarshal([]byte(sig.RulesSnapshotJSON), &r); err != nil {
 				return r, err
 			}
-			if (r.Version < 1 || r.Version > MessageRulesVersion) || !finite(r.ReduceRatio) || r.ReduceRatio <= 0 || r.ReduceRatio > 100 {
+			if (r.Version < 1 || r.Version > MessageRulesVersion) || !finite(r.ReduceRatio) || r.ReduceRatio <= 0 || r.ReduceRatio > 100 || !finite(r.AlwayswinProvisionalSLPct) || r.AlwayswinProvisionalSLPct < 0 || r.AlwayswinProvisionalSLPct > MaxProvisionalSLPct {
 				return r, fmt.Errorf("unsupported or invalid message rule snapshot")
 			}
 		}

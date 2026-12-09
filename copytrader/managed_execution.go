@@ -412,7 +412,7 @@ func (x *Executor) executeManagedOpen(traceID, signalID string, plan *OpenPlan) 
 		}
 	}
 	b, _ := json.Marshal(state)
-	ctx := &store.CopyTradeContext{ID: uuid.NewString(), ExchangeID: plan.ExchangeID, RulesSnapshotJSON: plan.RulesSnapshotJSON, EntrySignalID: signalID, RequestedStopLoss: plan.RequestedStopLoss, TraderID: x.traderID, ChannelID: plan.ChannelID, RootMessageID: plan.RootMsgID, Symbol: plan.Symbol, RawSymbol: plan.RawSymbol, Direction: string(plan.Direction), State: string(StateEntryPending), ExecutionVersion: 1, EntryPolicy: policy, EntryPlanJSON: string(b), PlannedEntryPrice: plan.EntryPrice, StopLossPrice: plan.StopLoss, Leverage: plan.Leverage, TPRecipeJSON: planRecipeJSON(plan), EntryWorking: true}
+	ctx := &store.CopyTradeContext{ID: uuid.NewString(), ExchangeID: plan.ExchangeID, RulesSnapshotJSON: plan.RulesSnapshotJSON, EntrySignalID: signalID, RequestedStopLoss: plan.RequestedStopLoss, TraderID: x.traderID, ChannelID: plan.ChannelID, RootMessageID: plan.RootMsgID, Symbol: plan.Symbol, RawSymbol: plan.RawSymbol, Direction: string(plan.Direction), State: string(StateEntryPending), ExecutionVersion: 1, EntryPolicy: policy, EntryPlanJSON: string(b), PlannedEntryPrice: plan.EntryPrice, StopLossPrice: plan.StopLoss, Leverage: plan.Leverage, TPRecipeJSON: planRecipeJSON(plan), EntryWorking: true, ProvisionalStop: plan.ProvisionalStop}
 	ctx.BreakevenAfterTP, ctx.BreakevenTPLevel = plan.BreakevenTPLevel > 0, plan.BreakevenTPLevel
 	if plan.EntryTimeout > 0 {
 		deadline := time.Now().UTC().Add(plan.EntryTimeout)

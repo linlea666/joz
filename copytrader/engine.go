@@ -83,6 +83,14 @@ type Engine struct {
 	// running replay never blocks live message handling.
 	replayMu sync.Mutex
 	replay   *ReplayReport
+
+	// Alwayswin provisional stop alerts (alwayswin_provisional.go). now is
+	// replaceable in tests; alertMu guards the in-memory retry times and the
+	// one-shot mail queue, which is sent only after e.mu is released.
+	now                func() time.Time
+	alertMu            sync.Mutex
+	provisionalRetryAt map[string]time.Time
+	pendingMail        []provisionalMail
 }
 
 // NewEngine creates the engine (Start must be called to begin processing).
@@ -109,6 +117,9 @@ func NewEngine(p EngineParams) *Engine {
 
 		posMissSeen:   make(map[string]bool),
 		closedRecheck: make(map[string]int),
+
+		now:                func() time.Time { return time.Now().UTC() },
+		provisionalRetryAt: make(map[string]time.Time),
 	}
 	if p.Source != nil {
 		e.exec.beforeEntrySubmit = e.admitEntrySubmit
@@ -405,6 +416,8 @@ func (e *Engine) processMessage(msg *store.DiscordMessage, isEdit bool) (pipelin
 	}
 	// Model calls never hold the execution lock. Read target state again under
 	// this lock; a TP fill or timeout may have changed it during interpretation.
+	// Queued alert emails go out after the lock is released (defers run LIFO).
+	defer e.flushProvisionalMail()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	select {
@@ -648,6 +661,12 @@ func (e *Engine) processInstruction(traceID, signalID string, msg *store.Discord
 	if interp.IsActionable() && (interp.Action == ActionOpen || interp.Action == ActionAdd) && e.alwayswinAIMessage(rules, msg) {
 		if !finite(marketPrice) || marketPrice <= 0 {
 			return SkipRiskRejected, "market price unavailable for Alwayswin AI entry", nil
+		}
+		// Provisional stop before the target check, validation and sizing.
+		if provisionalStopApplies(rules, interp) {
+			if skip, detail := e.applyProvisionalStop(traceID, signalID, msg, rules, interp, marketPrice); skip != SkipNone {
+				return skip, detail, nil
+			}
 		}
 		if alwayswinTargetBehindMarket(interp, marketPrice) {
 			return SkipRiskRejected, alwayswinTargetSideDetail, nil
@@ -1065,7 +1084,7 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	if gold {
 		interp = verifyGoldInterpretation(interp, sources, imageParts)
 	} else if awAIModel {
-		interp = verifyAlwayswinAIInterpretation(interp, sources, imageParts)
+		interp = verifyAlwayswinAIInterpretationPct(interp, sources, imageParts, rules.AlwayswinProvisionalSLPct)
 	}
 	parsedJSON, _ := json.Marshal(interp)
 	run.ParsedJSON = string(parsedJSON)
@@ -1482,6 +1501,9 @@ func (e *Engine) routeOpen(traceID, signalID string, msg *store.DiscordMessage, 
 		ChannelID:  msg.ChannelID,
 		RiskBudget: 0, MaxNotional: e.cfg.NotionalCap(), AvailableMargin: available,
 		EntryTimeout: time.Duration(e.cfg.EntryTimeoutMinutes) * time.Minute,
+		// Only a verified Alwayswin AI OPEN under frozen rules that enable it;
+		// the stop was filled in by applyProvisionalStop.
+		ProvisionalStop: interp.ProvisionalStop && rules.AlwayswinProvisionalSLPct > 0 && e.alwayswinAIMessage(rules, msg),
 	}
 	if e.cfg.RiskMode == RiskModeByLoss {
 		plan.RiskBudget = e.cfg.RiskAmountUSD
@@ -1531,10 +1553,17 @@ func (e *Engine) routeOpen(traceID, signalID string, msg *store.DiscordMessage, 
 	if err != nil {
 		return SkipNone, err
 	}
+	provisionalNote := ""
+	if plan.ProvisionalStop {
+		provisionalNote = fmt.Sprintf("；临时止损 %.8g（%g%%），等待作者补充止损", slPrice, rules.AlwayswinProvisionalSLPct)
+	}
 	if ctx.State == string(StateOpen) {
 		e.events.Success(traceID, signalID, msg.MessageID, EvTradeOpened,
 			fmt.Sprintf("%s %s opened: qty=%.8g @ %.8g, SL %.8g, %d TPs",
-				canonical, interp.Direction, ctx.Quantity, ctx.AvgFillPrice, slPrice, len(tpPrices)), 0, nil)
+				canonical, interp.Direction, ctx.Quantity, ctx.AvgFillPrice, slPrice, len(tpPrices))+provisionalNote, 0, nil)
+	} else if plan.ProvisionalStop {
+		e.events.Info(traceID, signalID, msg.MessageID, EvEntrySubmitted,
+			fmt.Sprintf("%s %s entry working (%s)", canonical, interp.Direction, ctx.State)+provisionalNote, map[string]interface{}{"context_id": ctx.ID, "provisional_stop": true})
 	}
 
 	// Author-stated conditional rules: the supported subset ("after TP fill,
@@ -1635,6 +1664,11 @@ func (e *Engine) routeUpdateSL(traceID, signalID string, msg *store.DiscordMessa
 	ctx := e.correlateContext(interp, msg, canonical, signalID)
 	if ctx == nil {
 		return SkipNoPosition, nil
+	}
+	// The author's fixed stop for a trade still on its Alwayswin provisional
+	// stop replaces it, even when looser, without cancelling a working entry.
+	if ctx.ProvisionalStop && len(interp.ConditionalRules) == 0 && len(interp.StopLossLevels) > 0 && interp.StopLossLevels[0].Price.Type == PriceFixed {
+		return e.replaceProvisionalStop(traceID, signalID, msg, interp, ctx)
 	}
 	if ok, reason := ActionApplicable(TradeState(ctx.State), ActionUpdateSL); !ok {
 		return reason, nil
