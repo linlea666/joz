@@ -104,6 +104,10 @@ func TestAlwayswinAIRegressions(t *testing.T) {
 			require.False(t, e.alwayswinAIMessage(rules, msg), f.Content)
 			want := interpretAlwayswin(msg)
 			require.Equal(t, want.Reasoning, got.Reasoning, f.Content)
+		case "spot":
+			require.Equal(t, before, llm.calls, f.Content)
+			require.Equal(t, ClassificationIgnore, got.Classification)
+			require.Equal(t, alwayswinSpotDetail, got.Reasoning)
 		case "duplicate":
 			require.Equal(t, before, llm.calls, f.Content)
 			require.False(t, got.IsActionable())
@@ -111,7 +115,7 @@ func TestAlwayswinAIRegressions(t *testing.T) {
 			require.Equal(t, "duplicate of Alwayswin message "+f.DuplicateOf, got.Reasoning)
 		case "model":
 			require.Equal(t, before+1, llm.calls, f.Content)
-			require.True(t, strings.HasSuffix(run.PromptVersion, "-alwayswin-ai-v1"))
+			require.True(t, strings.HasSuffix(run.PromptVersion, "-alwayswin-ai-v2"))
 			require.Contains(t, run.SystemPrompt, alwayswinAIPrompt)
 		default:
 			t.Fatalf("unknown route %q", f.Route)
@@ -285,12 +289,50 @@ func TestAlwayswinAIRejections(t *testing.T) {
 	require.Equal(t, "ETH", got.Instructions[1].Symbol)
 	require.Contains(t, got.Instructions[1].Reasoning, "stop price evidence missing")
 
+	// The shared opening phrase evidences each instrument; a paraphrase does not.
+	quoted := strings.Replace(pair, `"price":1250}}],"action_evidence":{"source_id":"body","text":"Long back $BTC and $ETH"},"price_evidence":[{"role":"sl","price":1250,"source_id":"body","detail":"invented"}]`, `"price":1240}}],"action_evidence":{"source_id":"body","text":"Long back $BTC and $ETH"},"price_evidence":[{"role":"sl","price":1240,"source_id":"body","detail":"SL $ETH 1240"}]`, 1)
+	require.NotEqual(t, pair, quoted)
+	got = verify(both, quoted)
+	require.True(t, got.Instructions[0].IsActionable())
+	require.True(t, got.Instructions[1].IsActionable(), got.Instructions[1].Reasoning)
+	require.Equal(t, 1240.0, got.Instructions[1].StopLossLevels[0].Price.Price)
+	got = verify(both, strings.Replace(quoted, `"text":"Long back $BTC and $ETH"},"price_evidence":[{"role":"sl","price":1240`, `"text":"Long back $ETH"},"price_evidence":[{"role":"sl","price":1240`, 1))
+	require.True(t, got.Instructions[0].IsActionable())
+	require.False(t, got.Instructions[1].IsActionable())
+	require.Contains(t, got.Instructions[1].Reasoning, "not found in current English text")
+
 	// A chart actually sent to the model may evidence a price.
 	withImage := &store.DiscordMessage{Content: short, AttachmentsJSON: `[{"filename":"c.png","content_type":"image/png","url":"https://cdn.discordapp.com/c.png"}]`}
 	interp, err := ParseInterpretation(open(goodEvidence, `[{"role":"sl","price":49000,"source_id":"attachment:0:image","detail":"stop line"},{"role":"tp","price":44000,"source_id":"body","detail":"Tp 44000"}]`))
 	require.NoError(t, err)
 	parts := []mcp.ContentPart{mcp.NewTextPart("Current image source_id=attachment:0:image"), mcp.NewImagePart("data:image/png;base64,x")}
 	require.True(t, verifyAlwayswinAIInterpretation(interp, BuildSourceSegments(withImage, alwayswinProfile), parts).IsActionable())
+}
+
+// Spot advice is settled before the model; ordinary uses of "spot" are not.
+func TestAlwayswinAISpotAdvice(t *testing.T) {
+	for body, spot := range map[string]bool{
+		"You can safely accumulate\n$BTC\n$ETH\n$SOL on spot\nFutures trade will come later": true,
+		"Buy spot $ETH here":                      true,
+		"Accumulating $SOL":                       true,
+		"$BTC spot bags are fine":                 true,
+		"Good spot to long $BTC\nSL 41000":        false,
+		"Short $BTC\nSl 49000\nTp 44000":          false,
+		"Long $SOL\nSL 51\n-----\n现货(spot) 也可以买入": false,
+	} {
+		require.Equal(t, spot, awAISpot.MatchString(alwayswinPrimary(body)), body)
+	}
+
+	e, llm, st := alwayswinAIEngine(t, true)
+	msg := &store.DiscordMessage{ChannelID: "chan-1", AuthorID: "alwayswin", MessageID: "spot-1", Content: "Long $BTC\nSL 41000\nand accumulate $ETH on spot", MessageTimestamp: time.Date(2026, 12, 5, 0, 30, 0, 0, time.UTC)}
+	_, err := st.DiscordMessage().Upsert(msg)
+	require.NoError(t, err)
+	got, run, _, err := e.interpret("test", "", msg, false, true)
+	require.NoError(t, err)
+	require.Zero(t, llm.calls, "spot advice never reaches the model")
+	require.False(t, got.IsActionable())
+	require.Equal(t, alwayswinSpotDetail, got.Reasoning)
+	require.Equal(t, "deterministic:alwayswin_v1", run.Model)
 }
 
 // e) Mirror deduplication by identical English text only.

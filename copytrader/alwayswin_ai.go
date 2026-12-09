@@ -16,7 +16,8 @@ const alwayswinAIPrompt = `Alwayswin: decide what the author intends right now f
 Classify the intent as one of: a trade to open now; management of an existing trade (move stop, close, reduce, change target); a plan, POI, scenario, watchlist, opinion or prediction; or a performance/status report. Plans, POIs, "setup", "targeting", "i will wait", "i will consider", "expected play" and predictions are IGNORE and are never converted into orders. Reports such as "+$93k profits", "#BTC/USDT All entries achieved", "Closed at stoploss", "Taken profits here" or "Enjoy your profits" are IGNORE.
 Market entries: "Short $BTC / Sl 49000 / Tp 44000", "Take back $BTC short / Sl 53k / T0 41000" and "Long $SOL / SL 51" open now at market (entry_orders [{"order_type":"MARKET","price":{"type":"MARKET"}}]). "Long back $BTC and $ETH / SL $BTC 40K / SL $ETH 1240" opens two trades, each with its own stop; use "instructions" with one OPEN per instrument. "$ETH long at 1331 / sl 1243" is a LIMIT entry at 1331. "Still on $BTC short / Sl 50,000" moves the stop of the existing trade (UPDATE_SL).
 Prices: 53k means 53000, 40K means 40000, 50,000 means 50000. "T0", "T", "Tp" and "TP" label targets. The author's leverage (e.g. 20x) never changes quantity; ignore it. Never invent a price. If no stop is stated, leave stop_loss_levels empty; do not derive one. An unspecified target is an empty list.
-Every executable instruction (top level, or each element of "instructions") must carry its own action_evidence {source_id, text} quoting the exact current English body words for that action, and its own price_evidence array with one {role:"entry"|"sl"|"tp",price:number,source_id:string,detail:string} for every fixed entry, entry reference, stop and target, where price is the normalized number and detail quotes how the author wrote it. If the current intent, instrument or a required price is unclear, return NEEDS_CONTEXT and explain why.`
+Only futures trades are copied: spot buying or accumulation advice is IGNORE.
+Every executable instruction (top level, or each element of "instructions") must carry its own action_evidence {source_id, text}. Its text must be one contiguous span copied character for character from the current English body: never rephrase, shorten, drop words or join separate parts. When one phrase acts on several instruments, quote that whole phrase in each instruction, e.g. "Long back $BTC and $ETH" for both the BTC and the ETH entry. Each instruction also carries and its own price_evidence array with one {role:"entry"|"sl"|"tp",price:number,source_id:string,detail:string} for every fixed entry, entry reference, stop and target, where price is the normalized number and detail quotes how the author wrote it. If the current intent, instrument or a required price is unclear, return NEEDS_CONTEXT and explain why.`
 
 var (
 	awAINumber = regexp.MustCompile(`(?i)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?(k)?\b`)
@@ -25,7 +26,21 @@ var (
 	// is deliberately absent: "long at 43950 zone" is a stated limit entry.
 	awAIHedge  = regexp.MustCompile(`(?i)\b(if|once|until|wait|waiting|expect|expected|expecting|plan|plans|planning|poi|consider|considering|maybe|might|perhaps|scenario|targeting)\b`)
 	awAISpaces = regexp.MustCompile(`\s+`)
+	// Spot buying or accumulation advice. "Good spot to long" stays with the
+	// model; only spot-market wording and accumulation are matched.
+	awAISpot = regexp.MustCompile(`(?i)\b(?:on|in|for|buy|buying|accumulate|accumulating|hold|holding)\s+(?:the\s+)?spot\b|\bspot\s+(?:only|market|buys?|bags?|holdings?|accumulation)\b|\baccumulat(?:e|es|ed|ing|ion)\b`)
 )
+
+const alwayswinSpotDetail = "spot buying or accumulation advice; only futures trades are copied"
+
+// alwayswinAIPrecheck settles a model-routed message without a model call:
+// spot advice is never a futures order, and a mirrored post is a duplicate.
+func (e *Engine) alwayswinAIPrecheck(msg *store.DiscordMessage, dryRun bool) (*SourceInterpretation, error) {
+	if awAISpot.MatchString(alwayswinPrimary(msg.Content)) {
+		return awSkip(ClassificationIgnore, alwayswinSpotDetail), nil
+	}
+	return e.alwayswinAIDuplicate(msg, dryRun)
+}
 
 const alwayswinAIStopText = "Alwayswin entry requires an evidenced hard stop"
 
