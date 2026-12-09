@@ -46,9 +46,9 @@ func validationCheck(ins *SourceInterpretation, price float64) ReplayCheck {
 }
 
 func (e *Engine) replayChecks(ins *SourceInterpretation) (ReplayEvaluation, string, string) {
-	return e.replayInstrumentChecks(ins, false)
+	return e.replayInstrumentChecks(ins, false, false)
 }
-func (e *Engine) replayInstrumentChecks(ins *SourceInterpretation, gold bool) (ReplayEvaluation, string, string) {
+func (e *Engine) replayInstrumentChecks(ins *SourceInterpretation, gold, alwayswinAI bool) (ReplayEvaluation, string, string) {
 	ev := uncheckedReplay(ins)
 	if !ins.IsActionable() {
 		ev.Parameters = validationCheck(ins, 0)
@@ -110,6 +110,10 @@ func (e *Engine) replayInstrumentChecks(ins *SourceInterpretation, gold bool) (R
 		return ev, VerdictSkip, ev.Market.Detail
 	}
 	ev.MarketPrice = price
+	if alwayswinAI && newRisk && alwayswinTargetBehindMarket(ins, price) {
+		ev.Market = ReplayCheck{Status: "failed", Code: string(SkipRiskRejected), Detail: alwayswinTargetSideDetail}
+		return ev, VerdictSkip, "CURRENT_MARKET_CHECK: " + alwayswinTargetSideDetail
+	}
 	ev.Market = validationCheck(ins, price)
 	if ev.Contract.Status == "failed" || ev.Contract.Status == "unavailable" {
 		return ev, VerdictSkip, ev.Contract.Code + ": " + ev.Contract.Detail

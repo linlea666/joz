@@ -87,6 +87,7 @@ export interface CopyTradingConfig {
   reasoning_effort?: string // Reserved; not supported
 
   alwayswin_okx_gold?: boolean
+  alwayswin_ai?: boolean
   parse_images: boolean
   send_position_snapshot: boolean
   signal_context_enabled: boolean

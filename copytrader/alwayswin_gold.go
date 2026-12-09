@@ -66,17 +66,50 @@ func verifyGoldInterpretation(ins *SourceInterpretation, sources []SourceSegment
 	if skip, detail, _ := checkMessageEvidence(ins, sources, true); skip != SkipNone {
 		return awSkip(ClassificationNeedsContext, detail)
 	}
+	images := suppliedImages(parts)
+	for _, s := range sources {
+		if s.Role == "current" && s.Image && !images[s.ID] {
+			return awSkip(ClassificationNeedsContext, "gold chart was not supplied to the model")
+		}
+	}
+	return verifyAlwayswinInterpretation(ins, sources, images, goldVerifyText, goldNumbers)
+}
+
+// awVerifyText keeps each caller's historical skip wording stable.
+type awVerifyText struct{ stop, entry, sl, tp string }
+
+var goldVerifyText = awVerifyText{
+	stop:  "gold entry requires one evidenced hard stop",
+	entry: "gold entry price evidence missing",
+	sl:    "gold stop price evidence missing or image unavailable",
+	tp:    "gold target price evidence missing or image unavailable",
+}
+
+func goldNumbers(text string) []float64 {
+	var out []float64
+	for _, number := range goldNumber.FindAllString(strings.ReplaceAll(text, ",", ""), -1) {
+		if n, err := strconv.ParseFloat(number, 64); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Image identifiers come from the actual outbound multimodal request.
+func suppliedImages(parts []mcp.ContentPart) map[string]bool {
 	images := map[string]bool{}
 	for i, p := range parts {
 		if i+1 < len(parts) && parts[i+1].ImageURL != nil && strings.HasPrefix(p.Text, "Current image source_id=") {
 			images[strings.TrimPrefix(p.Text, "Current image source_id=")] = true
 		}
 	}
-	for _, s := range sources {
-		if s.Role == "current" && s.Image && !images[s.ID] {
-			return awSkip(ClassificationNeedsContext, "gold chart was not supplied to the model")
-		}
-	}
+	return images
+}
+
+// verifyAlwayswinInterpretation requires every price the model returned to be
+// tied to current author text (numbers parsed by the caller) or to an image
+// that was actually sent to the model. A new position needs one hard stop.
+func verifyAlwayswinInterpretation(ins *SourceInterpretation, sources []SourceSegment, images map[string]bool, text awVerifyText, numbers func(string) []float64) *SourceInterpretation {
 	hasPrice := func(role string, price PriceSpec) bool {
 		if price.Type != PriceFixed && price.Type != PriceMarket {
 			return false
@@ -98,8 +131,8 @@ func verifyGoldInterpretation(ins *SourceInterpretation, sources []SourceSegment
 				}
 				continue
 			}
-			for _, number := range goldNumber.FindAllString(strings.ReplaceAll(s.Text, ",", ""), -1) {
-				if n, err := strconv.ParseFloat(number, 64); err == nil && n == price.Price {
+			for _, n := range numbers(s.Text) {
+				if n == price.Price {
 					return true
 				}
 			}
@@ -108,14 +141,14 @@ func verifyGoldInterpretation(ins *SourceInterpretation, sources []SourceSegment
 	}
 	if ins.Action == ActionOpen || ins.Action == ActionAdd {
 		if len(ins.StopLossLevels) != 1 || ins.StopLossLevels[0].Price.Type != PriceFixed || ins.StopLossLevels[0].Conditional != "" {
-			return awSkip(ClassificationNeedsContext, "gold entry requires one evidenced hard stop")
+			return awSkip(ClassificationNeedsContext, text.stop)
 		}
 		for _, v := range ins.EntryOrders {
 			if v.Price.Type == PriceMarket && v.Price.Price == 0 {
 				continue
 			}
 			if !hasPrice("entry", v.Price) {
-				return awSkip(ClassificationNeedsContext, "gold entry price evidence missing")
+				return awSkip(ClassificationNeedsContext, text.entry)
 			}
 		}
 	}
@@ -124,12 +157,12 @@ func verifyGoldInterpretation(ins *SourceInterpretation, sources []SourceSegment
 			continue
 		} // resolved from the uniquely correlated position
 		if !hasPrice("sl", sl.Price) {
-			return awSkip(ClassificationNeedsContext, "gold stop price evidence missing or image unavailable")
+			return awSkip(ClassificationNeedsContext, text.sl)
 		}
 	}
 	for _, tp := range ins.TakeProfitLevels {
 		if !hasPrice("tp", tp.Price) {
-			return awSkip(ClassificationNeedsContext, "gold target price evidence missing or image unavailable")
+			return awSkip(ClassificationNeedsContext, text.tp)
 		}
 	}
 	return ins

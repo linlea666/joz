@@ -455,15 +455,17 @@ func trimFloat(f float64) string {
 
 func (e *Engine) replayEvaluateSourceChecks(ins *SourceInterpretation, msg *store.DiscordMessage) (ReplayEvaluation, string, string) {
 	ev := uncheckedReplay(ins)
-	gold := e.goldMessage(e.cfg.MessageRules(), msg)
-	if skip, detail, err := checkMessageEvidence(ins, e.messageSources(msg), gold); err != nil {
+	rules := e.cfg.MessageRules()
+	gold := e.goldMessage(rules, msg)
+	awAI := e.alwayswinAIMessage(rules, msg)
+	if skip, detail, err := e.checkInstructionEvidence(rules, msg, ins, e.messageSources(msg)); err != nil {
 		ev.Source = ReplayCheck{Status: "failed", Code: "SOURCE_EVIDENCE", Detail: err.Error()}
 		return ev, VerdictInvalid, err.Error()
 	} else if skip != SkipNone {
 		ev.Source = ReplayCheck{Status: "failed", Code: string(skip), Detail: detail}
 		return ev, VerdictSkip, string(skip)
 	}
-	ev, verdict, detail := e.replayInstrumentChecks(ins, gold)
+	ev, verdict, detail := e.replayInstrumentChecks(ins, gold, awAI)
 	ev.Source = ReplayCheck{Status: "passed"}
 	if !ins.IsActionable() {
 		ev.Source = ReplayCheck{Status: "not_required", Detail: "no actionable instruction"}

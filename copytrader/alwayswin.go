@@ -40,6 +40,21 @@ func awSkip(c Classification, reason string) *SourceInterpretation {
 }
 
 func interpretAlwayswin(msg *store.DiscordMessage) *SourceInterpretation {
+	ins, _ := classifyAlwayswin(msg)
+	return ins
+}
+
+// awOutcome tells the opt-in AI mode which v1 results are final. It never
+// changes the v1 interpretation itself.
+type awOutcome int
+
+const (
+	awUnresolved awOutcome = iota // incomplete, ambiguous or plan-like: the model may read it
+	awAction                      // complete instruction in the fixed grammar
+	awReported                    // status, result or promotion broadcast
+)
+
+func classifyAlwayswin(msg *store.DiscordMessage) (*SourceInterpretation, awOutcome) {
 	body := strings.TrimSpace(awRole.ReplaceAllString(strings.ReplaceAll(msg.Content, "\r\n", "\n"), ""))
 	parts := awSeparator.Split(body, 2)
 	en := strings.TrimSpace(parts[0])
@@ -54,79 +69,82 @@ func interpretAlwayswin(msg *store.DiscordMessage) *SourceInterpretation {
 			}
 			m := awField.FindStringSubmatch(strings.TrimSpace(line))
 			if m == nil {
-				return awSkip(ClassificationAmbiguous, "unrecognized card field or price range")
+				return awSkip(ClassificationAmbiguous, "unrecognized card field or price range"), awUnresolved
 			}
 			n, err := strconv.ParseFloat(m[3], 64)
 			if err != nil || !finite(n) || n <= 0 {
-				return awSkip(ClassificationAmbiguous, "invalid card price")
+				return awSkip(ClassificationAmbiguous, "invalid card price"), awUnresolved
 			}
 			price := PriceSpec{Type: PriceFixed, Price: n}
 			switch strings.ToLower(m[1]) {
 			case "entry":
 				if len(ins.EntryOrders) > 0 {
-					return awSkip(ClassificationAmbiguous, "multiple entry prices")
+					return awSkip(ClassificationAmbiguous, "multiple entry prices"), awUnresolved
 				}
 				ins.EntryOrders = []EntryOrder{{OrderType: EntryLimit, Price: price}}
 			case "sl":
 				if len(ins.StopLossLevels) > 0 {
-					return awSkip(ClassificationAmbiguous, "multiple stops")
+					return awSkip(ClassificationAmbiguous, "multiple stops"), awUnresolved
 				}
 				ins.StopLossLevels = []SLLevel{{Price: price}}
 			default:
 				ordinal := len(ins.TakeProfitLevels) + 1
 				if ordinal > 4 || (m[2] != "" && m[2] != strconv.Itoa(ordinal)) {
-					return awSkip(ClassificationAmbiguous, "unexpected target ordinal")
+					return awSkip(ClassificationAmbiguous, "unexpected target ordinal"), awUnresolved
 				}
 				ins.TakeProfitLevels = append(ins.TakeProfitLevels, TPLevel{Price: price})
 			}
 		}
 		if len(ins.EntryOrders) != 1 || len(ins.StopLossLevels) != 1 || len(ins.TakeProfitLevels) == 0 {
-			return awSkip(ClassificationNeedsContext, "incomplete entry card")
+			return awSkip(ClassificationNeedsContext, "incomplete entry card"), awUnresolved
 		}
 		if reason, err := ValidateInterpretation(ins, 0); reason != SkipNone || err != nil {
-			return awSkip(ClassificationAmbiguous, "inconsistent entry, stop or targets")
+			return awSkip(ClassificationAmbiguous, "inconsistent entry, stop or targets"), awUnresolved
 		}
 		if len(parts) == 2 && conflictingAlwayswinTranslation(ins, parts[1]) {
-			return awSkip(ClassificationAmbiguous, "translated card conflicts with primary fields")
+			return awSkip(ClassificationAmbiguous, "translated card conflicts with primary fields"), awUnresolved
 		}
-		return ins
+		return ins, awAction
 	}
 	if m := awEnd.FindStringSubmatch(en); m != nil {
-		return awCloseInstruction(m[1], "", evidence)
+		return awCloseInstruction(m[1], "", evidence), awAction
 	}
 	if m := awClosed.FindStringSubmatch(en); m != nil {
-		return awCloseInstruction(m[1], m[2], evidence)
+		return awCloseInstruction(m[1], m[2], evidence), awAction
 	}
 	if m := awClose.FindStringSubmatch(en); m != nil {
 		first := awCloseInstruction(m[1], m[3], evidence)
 		if m[2] == "" || strings.EqualFold(m[1], m[2]) {
-			return first
+			return first, awAction
 		}
-		return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionClose, Instructions: []*SourceInterpretation{first, awCloseInstruction(m[2], m[3], evidence)}}
+		return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionClose, Instructions: []*SourceInterpretation{first, awCloseInstruction(m[2], m[3], evidence)}}, awAction
 	}
 	if m := awAdjust.FindStringSubmatch(en); m != nil {
 		price, err := strconv.ParseFloat(m[2], 64)
 		if err != nil || price <= 0 {
-			return awSkip(ClassificationAmbiguous, "invalid stop")
+			return awSkip(ClassificationAmbiguous, "invalid stop"), awUnresolved
 		}
-		return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionUpdateSL, Symbol: strings.ToUpper(m[1]), StopLossLevels: []SLLevel{{Price: PriceSpec{Type: PriceFixed, Price: price}}}, ActionEvidence: evidence}
+		return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionUpdateSL, Symbol: strings.ToUpper(m[1]), StopLossLevels: []SLLevel{{Price: PriceSpec{Type: PriceFixed, Price: price}}}, ActionEvidence: evidence}, awAction
 	}
 	if update := alwayswinLevels(en, evidence); update != nil {
-		return update
+		return update, awAction
 	}
 	if m := awPartial.FindStringSubmatch(en); m != nil {
 		if m[1] != "" || msg.ReplyToMessageID != "" {
-			return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionReduce, CloseMode: CloseModePartial, Symbol: strings.ToUpper(m[1]), TradeReference: TradeReference{ReplyMessageID: msg.ReplyToMessageID}, ActionEvidence: evidence}
+			return &SourceInterpretation{Classification: ClassificationSignal, Action: ActionReduce, CloseMode: CloseModePartial, Symbol: strings.ToUpper(m[1]), TradeReference: TradeReference{ReplyMessageID: msg.ReplyToMessageID}, ActionEvidence: evidence}, awAction
 		}
-		return awSkip(ClassificationNeedsContext, "partial exit without a unique source trade")
+		return awSkip(ClassificationNeedsContext, "partial exit without a unique source trade"), awUnresolved
 	}
 	if awProfit.MatchString(en) {
-		return awSkip(ClassificationAmbiguous, "profit report gives no exit quantity or named trade")
+		return awSkip(ClassificationAmbiguous, "profit report gives no exit quantity or named trade"), awUnresolved
 	}
-	if awReport.MatchString(en) || awPlan.MatchString(en) {
-		return awSkip(ClassificationIgnore, "status, result or conditional plan")
+	if awReport.MatchString(en) {
+		return awSkip(ClassificationIgnore, "status, result or conditional plan"), awReported
 	}
-	return awSkip(ClassificationNeedsContext, "no complete supported instruction in current author text")
+	if awPlan.MatchString(en) {
+		return awSkip(ClassificationIgnore, "status, result or conditional plan"), awUnresolved
+	}
+	return awSkip(ClassificationNeedsContext, "no complete supported instruction in current author text"), awUnresolved
 }
 
 // Supported split updates contain one named instrument and labelled prices.

@@ -63,6 +63,7 @@ type CopyTradingConfig struct {
 
 	// AI parsing
 	AlwayswinGold        bool `json:"alwayswin_okx_gold,omitempty"`
+	AlwayswinAI          bool `json:"alwayswin_ai,omitempty"`
 	ParseImages          bool `json:"parse_images"`
 	SendPositionSnapshot bool `json:"send_position_snapshot"`
 	SignalContextEnabled bool `json:"signal_context_enabled"`
@@ -215,6 +216,9 @@ func (c *CopyTradingConfig) Validate() error {
 	}
 	if c.InterpretationProfile == alwayswinProfile && c.SourceMode == "chroma" {
 		return fmt.Errorf("Alwayswin requires direct channel messages")
+	}
+	if c.AlwayswinAI && (c.InterpretationProfile != alwayswinProfile || c.SourceMode == "chroma") {
+		return fmt.Errorf("Alwayswin AI 解读需要 Alwayswin 预设，且信号源为频道直连消息")
 	}
 	if _, ok := LookupInterpretationPreset(c.InterpretationProfile); !ok {
 		return fmt.Errorf("unknown interpretation_profile %q", c.InterpretationProfile)
