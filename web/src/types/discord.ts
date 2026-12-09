@@ -88,6 +88,10 @@ export interface CopyTradingConfig {
 
   alwayswin_okx_gold?: boolean
   alwayswin_ai?: boolean
+  // Alwayswin AI only: provisional stop % for entries without a stop (0 = off)
+  alwayswin_provisional_sl_pct?: number
+  // Minutes before emailing about a filled trade still on its provisional stop (0 = 15)
+  alwayswin_provisional_sl_alert_minutes?: number
   parse_images: boolean
   send_position_snapshot: boolean
   signal_context_enabled: boolean

@@ -107,6 +107,14 @@ func (x *Executor) saveStopIntent(ctx *store.CopyTradeContext, intent *stopInten
 // setStopProtection is shared by initial protection, reconciliation, explicit
 // moves and breakeven. It never replaces a tighter, adequately sized stop.
 func (x *Executor) setStopProtection(traceID, signalID string, ctx *store.CopyTradeContext, qty, requested float64) error {
+	return x.setStopProtectionMode(traceID, signalID, ctx, qty, requested, false)
+}
+
+// setStopProtectionMode with allowLooser=true replaces a tighter stop with the
+// requested one. Only the replacement of an Alwayswin AI provisional stop by
+// the author's stop uses it; every other caller keeps the never-loosen rule.
+// An intent already in flight is always finished first, unchanged.
+func (x *Executor) setStopProtectionMode(traceID, signalID string, ctx *store.CopyTradeContext, qty, requested float64, allowLooser bool) error {
 	price, tick, step, err := x.normalizeStop(ctx.Symbol, requested)
 	if err != nil {
 		return err
@@ -142,7 +150,7 @@ func (x *Executor) setStopProtection(traceID, signalID string, ctx *store.CopyTr
 	}
 	for _, o := range candidates {
 		identityOK := pending == nil || o.ClientID == pending.ClientID
-		valid := (sameStep(o.StopPrice, price, tick) || tighterStop(ctx.Direction, o.StopPrice, price)) && (o.ClosePosition || sameStep(o.Quantity, qty, step))
+		valid := (sameStep(o.StopPrice, price, tick) || (!allowLooser && tighterStop(ctx.Direction, o.StopPrice, price))) && (o.ClosePosition || sameStep(o.Quantity, qty, step))
 		if !identityOK || !valid {
 			continue
 		}
@@ -172,7 +180,7 @@ func (x *Executor) setStopProtection(traceID, signalID string, ctx *store.CopyTr
 			return fmt.Errorf("pending stop requires stable order identity support")
 		}
 		for _, o := range candidates {
-			if tighterStop(ctx.Direction, o.StopPrice, price) {
+			if !allowLooser && tighterStop(ctx.Direction, o.StopPrice, price) {
 				price = o.StopPrice
 			}
 		}
@@ -223,7 +231,7 @@ func (x *Executor) setStopProtection(traceID, signalID string, ctx *store.CopyTr
 				return fmt.Errorf("%w: multiple stop orders retained; ownership ambiguous", ErrProtectionUnconfirmed)
 			}
 			old = o
-			if tighterStop(ctx.Direction, o.StopPrice, price) {
+			if !allowLooser && tighterStop(ctx.Direction, o.StopPrice, price) {
 				price = o.StopPrice
 			}
 		}

@@ -96,6 +96,9 @@ type OpenPlan struct {
 	EntryTimeout      time.Duration
 	SignalExpiresAt   time.Time
 	BreakevenTPLevel  int
+	// ProvisionalStop: StopLoss is the Alwayswin AI provisional stop, to be
+	// replaced when the author posts one (see alwayswin_provisional.go).
+	ProvisionalStop bool
 }
 
 // ExecuteOpen runs the OPEN saga and returns the created trade context.
@@ -187,6 +190,7 @@ func (x *Executor) ExecuteOpen(traceID, signalID string, plan *OpenPlan) (*store
 		TPRecipeJSON:      planRecipeJSON(plan),
 		BreakevenAfterTP:  plan.BreakevenTPLevel > 0,
 		BreakevenTPLevel:  plan.BreakevenTPLevel,
+		ProvisionalStop:   plan.ProvisionalStop,
 	}
 	if plan.EntryTimeout > 0 {
 		deadline := time.Now().UTC().Add(plan.EntryTimeout)

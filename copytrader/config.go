@@ -95,6 +95,14 @@ type CopyTradingConfig struct {
 	// Safety
 	DuplicateOpenProtection bool `json:"duplicate_open_protection"`
 	Paused                  bool `json:"paused"` // emergency pause: blocks OPEN/ADD, still allows CLOSE/UPDATE_SL
+
+	// Alwayswin AI provisional stop (requires alwayswin_ai). An AI-read OPEN
+	// without any stop opens with a stop this many percent from its entry
+	// reference; the author's later stop replaces it. 0 disables it.
+	AlwayswinProvisionalSLPct float64 `json:"alwayswin_provisional_sl_pct,omitempty"`
+	// Email once when a filled trade still has its provisional stop after
+	// this many minutes (0 = DefaultProvisionalAlertMinutes).
+	AlwayswinProvisionalAlertMinutes int `json:"alwayswin_provisional_sl_alert_minutes,omitempty"`
 }
 
 // DefaultCopyTradingConfig returns the recommended defaults
@@ -219,6 +227,15 @@ func (c *CopyTradingConfig) Validate() error {
 	}
 	if c.AlwayswinAI && (c.InterpretationProfile != alwayswinProfile || c.SourceMode == "chroma") {
 		return fmt.Errorf("Alwayswin AI 解读需要 Alwayswin 预设，且信号源为频道直连消息")
+	}
+	if !finite(c.AlwayswinProvisionalSLPct) || c.AlwayswinProvisionalSLPct < 0 || c.AlwayswinProvisionalSLPct > MaxProvisionalSLPct {
+		return fmt.Errorf("临时止损百分比 alwayswin_provisional_sl_pct 必须在 0 到 %g 之间（0 为关闭）", MaxProvisionalSLPct)
+	}
+	if c.AlwayswinProvisionalSLPct > 0 && !c.AlwayswinAI {
+		return fmt.Errorf("临时止损需要开启 Alwayswin AI 解读")
+	}
+	if c.AlwayswinProvisionalAlertMinutes < 0 || c.AlwayswinProvisionalAlertMinutes > MaxProvisionalAlertMinutes {
+		return fmt.Errorf("未补止损提醒分钟数 alwayswin_provisional_sl_alert_minutes 必须在 1 到 %d 之间（0 为默认 %d）", MaxProvisionalAlertMinutes, DefaultProvisionalAlertMinutes)
 	}
 	if _, ok := LookupInterpretationPreset(c.InterpretationProfile); !ok {
 		return fmt.Errorf("unknown interpretation_profile %q", c.InterpretationProfile)

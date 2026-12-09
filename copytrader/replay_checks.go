@@ -26,6 +26,8 @@ type ReplayEvaluation struct {
 	// A preview of entry shape only: sizing, protection and execution are not simulated.
 	EntryPlan  *resolvedEntryPlan `json:"entry_plan,omitempty"`
 	EntryCheck *ReplayCheck       `json:"entry_check,omitempty"`
+	// Alwayswin AI provisional stop computed at the replay-time price.
+	ProvisionalStopLoss float64 `json:"provisional_stop_loss,omitempty"`
 }
 
 func uncheckedReplay(ins *SourceInterpretation) ReplayEvaluation {
@@ -48,7 +50,36 @@ func validationCheck(ins *SourceInterpretation, price float64) ReplayCheck {
 func (e *Engine) replayChecks(ins *SourceInterpretation) (ReplayEvaluation, string, string) {
 	return e.replayInstrumentChecks(ins, false, false)
 }
+
+// replayInstrumentChecks applies the live provisional-stop rule to a
+// stop-less Alwayswin AI OPEN (at the current price) before the checks.
 func (e *Engine) replayInstrumentChecks(ins *SourceInterpretation, gold, alwayswinAI bool) (ReplayEvaluation, string, string) {
+	if !alwayswinAI || !ins.IsActionable() || !ins.ProvisionalStop || e.cfg == nil {
+		return e.replayInstrumentChecksCore(ins, gold, alwayswinAI)
+	}
+	rules := e.cfg.MessageRules()
+	if !provisionalStopApplies(rules, ins) {
+		return e.replayInstrumentChecksCore(ins, gold, alwayswinAI)
+	}
+	price := 0.0
+	if canonical, err := resolveMessageInstrument(ins.Symbol, gold); err == nil {
+		if p, perr := e.exec.ex.GetMarketPrice(canonical); perr == nil {
+			price = p
+		}
+	}
+	stop, ref := provisionalStopPrice(ins, price, rules.AlwayswinProvisionalSLPct)
+	if stop <= 0 {
+		ev, verdict, detail := e.replayInstrumentChecksCore(ins, gold, alwayswinAI)
+		return ev, verdict, detail + "; provisional stop not computable (reference price unavailable)"
+	}
+	withStop := *ins
+	withStop.StopLossLevels = []SLLevel{{Price: PriceSpec{Type: PriceFixed, Price: stop}}}
+	ev, verdict, detail := e.replayInstrumentChecksCore(&withStop, gold, alwayswinAI)
+	ev.ProvisionalStopLoss = stop
+	return ev, verdict, detail + fmt.Sprintf("; provisional stop %.8g (%g%% from %.8g at replay time), awaiting author stop", stop, rules.AlwayswinProvisionalSLPct, ref)
+}
+
+func (e *Engine) replayInstrumentChecksCore(ins *SourceInterpretation, gold, alwayswinAI bool) (ReplayEvaluation, string, string) {
 	ev := uncheckedReplay(ins)
 	if !ins.IsActionable() {
 		ev.Parameters = validationCheck(ins, 0)

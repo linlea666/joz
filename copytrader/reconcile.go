@@ -43,6 +43,9 @@ func (e *Engine) reconcileLoop() {
 				lastFull = time.Now()
 			}
 			e.mu.Unlock()
+			// Alerts may block on SMTP: never under e.mu.
+			e.flushProvisionalMail()
+			e.checkProvisionalAlerts()
 		}
 	}
 }

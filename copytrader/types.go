@@ -186,6 +186,10 @@ type SourceInterpretation struct {
 	RequiresOriginalCard  bool               `json:"requires_original_card,omitempty"`
 	RequiresTPFill        int                `json:"requires_tp_fill,omitempty"`
 	RequiresAddFill       bool               `json:"requires_add_fill,omitempty"` // management applies only if this trade's add leg actually filled
+	// ProvisionalStop is set only by the Alwayswin AI verifier (never trusted
+	// from the model): this OPEN has no author stop and execution adds the
+	// configured provisional stop before validation and sizing.
+	ProvisionalStop bool `json:"provisional_stop,omitempty"`
 
 	// Instructions carries the per-trade instructions of a multi-instruction
 	// message (one post managing several tracked trades, e.g. "SEI SL to BE,

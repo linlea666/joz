@@ -60,6 +60,11 @@ type CopyTradeContext struct {
 	TPPositionQuantity  float64    `gorm:"default:0" json:"tp_position_quantity"`
 	TPRecipeJSON        string     `gorm:"default:''" json:"tp_recipe_json,omitempty"`
 	ClosePendingJSON    string     `gorm:"default:''" json:"close_pending_json,omitempty"`
+	// ProvisionalStop: the stop is the Alwayswin AI provisional stop and
+	// still awaits the author's. ProvisionalAlertedAt records the one
+	// "still provisional" email (or its suppression) so it is never repeated.
+	ProvisionalStop      bool       `gorm:"default:false" json:"provisional_stop"`
+	ProvisionalAlertedAt *time.Time `json:"provisional_alerted_at,omitempty"`
 
 	EntryOrderID string `gorm:"column:entry_order_id;default:''" json:"entry_order_id"`
 	LastAction   string `gorm:"column:last_action;default:''" json:"last_action"`
@@ -372,6 +377,16 @@ func (s *CopyTradeStore) UpdateContextVersioned(id string, expectedVersion int, 
 		return fmt.Errorf("optimistic lock conflict on trade context %s (expected version %d)", id, expectedVersion)
 	}
 	return nil
+}
+
+// MarkProvisionalAlerted records the one provisional-stop alert. It touches
+// only that column (no optimistic version bump) and only the first time, so a
+// concurrent context update is never invalidated and a restart never re-sends.
+func (s *CopyTradeStore) MarkProvisionalAlerted(id string, at time.Time) (bool, error) {
+	result := s.db.Model(&CopyTradeContext{}).
+		Where("id = ? AND provisional_alerted_at IS NULL", id).
+		UpdateColumn("provisional_alerted_at", at)
+	return result.RowsAffected > 0, result.Error
 }
 
 // CountActiveByTrader counts active trade contexts (max_open_positions guard).
