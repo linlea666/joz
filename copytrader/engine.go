@@ -448,7 +448,7 @@ func (e *Engine) processMessage(msg *store.DiscordMessage, isEdit bool) (pipelin
 		if pipelineErr != nil {
 			return
 		}
-		insSkip, insDetail, insErr := checkMessageEvidence(ins, sources, e.goldMessage(rules, msg))
+		insSkip, insDetail, insErr := e.checkInstructionEvidence(rules, msg, ins, sources)
 		if insSkip == SkipNone && insErr == nil {
 			insSkip, insDetail, insErr = e.processInstruction(traceID, signalID, msg, ins)
 		}
@@ -645,6 +645,14 @@ func (e *Engine) processInstruction(traceID, signalID string, msg *store.Discord
 	if canonical == "XAUUSDT" && interp.IsActionable() && (interp.Action == ActionOpen || interp.Action == ActionAdd) && (!finite(marketPrice) || marketPrice <= 0) {
 		return SkipRiskRejected, "OKX XAU market price unavailable", nil
 	}
+	if interp.IsActionable() && (interp.Action == ActionOpen || interp.Action == ActionAdd) && e.alwayswinAIMessage(rules, msg) {
+		if !finite(marketPrice) || marketPrice <= 0 {
+			return SkipRiskRejected, "market price unavailable for Alwayswin AI entry", nil
+		}
+		if alwayswinTargetBehindMarket(interp, marketPrice) {
+			return SkipRiskRejected, alwayswinTargetSideDetail, nil
+		}
+	}
 	// Validation & classification gates.
 	skipReason, verr := ValidateInterpretation(interp, marketPrice)
 	if verr != nil {
@@ -807,9 +815,20 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	// New frozen rules can recognize complete management text without network
 	// image/context requests. Execution still correlates and reads fresh state.
 	gold := e.goldMessage(rules, msg)
+	// Opt-in Alwayswin AI: only messages the fixed grammar leaves unresolved
+	// reach the model; complete instructions and reports stay deterministic.
+	awAI := e.alwayswinAIMessage(rules, msg)
 	if !gold && rules.Version >= 4 && rules.SourceMode != "chroma" {
 		sources := e.messageSources(msg, rules.Profile)
-		if known := interpretKnownVersion(msg, sources, rules.Profile, rules.Version); known != nil {
+		var known *SourceInterpretation
+		if awAI {
+			// A mirrored post (same English, different translation) is
+			// dropped before any model call.
+			var err error
+			if known, err = e.alwayswinAIDuplicate(msg, dryRun); err != nil {
+				return nil, nil, t, err
+			}
+		} else if known = interpretKnownVersion(msg, sources, rules.Profile, rules.Version); known != nil {
 			known = applySourcePolicyVersion(known, msg, sources, rules.Profile, rules.Version)
 			known = ApplyMessageRules(known, msg, sources, rules)
 			if rules.Profile == alwayswinProfile {
@@ -819,6 +838,8 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 					return nil, nil, t, err
 				}
 			}
+		}
+		if known != nil {
 			b, _ := json.Marshal(known)
 			now := time.Now().UTC()
 			run := &store.CopyTradeAIRun{TraderID: e.traderID, SignalID: signalID, ChannelID: msg.ChannelID, MessageID: msg.MessageID, Model: "deterministic:" + rules.Profile, Provider: "deterministic", PromptVersion: PromptVersion, RulesSnapshotJSON: rules.Snapshot(), InputPrompt: msg.Content, ParsedJSON: string(b), RawResponse: string(b), Status: "completed", StartedAt: now, FinishedAt: now}
@@ -927,6 +948,9 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	if gold {
 		systemPrompt += "\n\n" + alwayswinGoldPrompt
 		promptVersion += "-alwayswin-gold-v1"
+	} else if awAI {
+		systemPrompt += "\n\n" + alwayswinAIPrompt
+		promptVersion += "-alwayswin-ai-v1"
 	}
 	messages := []mcp.Message{mcp.NewSystemMessage(systemPrompt)}
 	if len(imageParts) > 0 {
@@ -955,7 +979,7 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	var raw string
 	var callErr error
 	known := InterpretChromaNotification(msg, rules)
-	if known == nil && !gold {
+	if known == nil && !gold && !awAI {
 		known = interpretKnownVersion(msg, sources, rules.Profile, rules.Version)
 	}
 	if known != nil {
@@ -1022,7 +1046,10 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		return nil, run, t, fmt.Errorf("interpretation parse failed: %w", perr)
 	}
 	interp = ApplyNotificationPolicy(interp, msg, rules)
-	if !gold {
+	// The Alwayswin v1 policy would replace a model reading with the fixed
+	// grammar result; AI-read messages use verifyAlwayswinAIInterpretation.
+	awAIModel := awAI && known == nil
+	if !gold && !awAIModel {
 		interp = applySourcePolicyVersion(interp, msg, sources, rules.Profile, rules.Version)
 	}
 	interp = ApplyMessageRules(interp, msg, sources, rules)
@@ -1037,6 +1064,8 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 	}
 	if gold {
 		interp = verifyGoldInterpretation(interp, sources, imageParts)
+	} else if awAIModel {
+		interp = verifyAlwayswinAIInterpretation(interp, sources, imageParts)
 	}
 	parsedJSON, _ := json.Marshal(interp)
 	run.ParsedJSON = string(parsedJSON)

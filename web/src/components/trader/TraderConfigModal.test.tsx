@@ -315,6 +315,37 @@ describe('author preset recommendations', () => {
       }
     )
   })
+  it('offers the opt-in Alwayswin AI reading on any exchange', async () => {
+    const save = setup('binance', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'alwayswin_v1',
+    })
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'AI 理解作者意图',
+    })
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText(/可能增加模型调用费用/)).toBeInTheDocument()
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(JSON.parse(save.mock.calls[0][0].copy_trading_config)).toMatchObject(
+      { alwayswin_ai: true, interpretation_profile: 'alwayswin_v1' }
+    )
+  })
+  it('never submits Alwayswin AI for another preset', async () => {
+    const save = setup('binance', 'legacy', 'by_loss', undefined, {
+      interpretation_profile: 'tyler_v1',
+      alwayswin_ai: true,
+    })
+    await screen.findByRole('button', { name: '保存修改' })
+    expect(
+      screen.queryByRole('checkbox', { name: 'AI 理解作者意图' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      JSON.parse(save.mock.calls[0][0].copy_trading_config).alwayswin_ai
+    ).toBe(false)
+  })
   it('preserves the account rules when selecting Alwayswin', async () => {
     const save = setup('okx', 'legacy', 'by_loss', undefined, {
       default_reduce_ratio: 27,

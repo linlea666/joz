@@ -242,6 +242,9 @@ export function TraderConfigModal({
     availableExchanges
       .find((ex) => ex.id === formData.exchange_id)
       ?.exchange_type?.toLowerCase() === 'okx'
+  const alwayswinAIAvailable =
+    copyConfig.interpretation_profile === 'alwayswin_v1' &&
+    copyConfig.source_mode !== 'chroma'
   const splitAvailable =
     copyConfig.risk_mode === 'by_loss' &&
     availableExchanges
@@ -379,6 +382,7 @@ export function TraderConfigModal({
           // The executor always rejects duplicate opens; the flag is not a
           // real switch, so never submit it as off.
           alwayswin_okx_gold: goldAvailable && !!copyConfig.alwayswin_okx_gold,
+          alwayswin_ai: alwayswinAIAvailable && !!copyConfig.alwayswin_ai,
           duplicate_open_protection: true,
           entry_timeout_minutes: entryTimeoutMinutes,
           primary_channel_id: copyConfig.primary_channel_id.trim(),
@@ -1172,6 +1176,30 @@ export function TraderConfigModal({
                   </p>
                 </div>
 
+                {alwayswinAIAvailable && (
+                  <div>
+                    <label className="flex items-center gap-2 text-sm text-nofx-text">
+                      <input
+                        type="checkbox"
+                        checked={!!copyConfig.alwayswin_ai}
+                        onChange={(ev) =>
+                          handleCopyConfigChange(
+                            'alwayswin_ai',
+                            ev.target.checked
+                          )
+                        }
+                      />
+                      {language === 'zh'
+                        ? 'AI 理解作者意图'
+                        : 'AI reads author intent'}
+                    </label>
+                    <p className="text-xs text-nofx-text-muted mt-1">
+                      {language === 'zh'
+                        ? '开启后，非固定卡片格式的消息交给已配置的模型解读，按原文证据校验后才执行；可能增加模型调用费用。'
+                        : 'Messages outside the fixed card format are read by the configured model and executed only after evidence checks; this may add model costs.'}
+                    </p>
+                  </div>
+                )}
                 {goldAvailable && (
                   <label className="flex items-center gap-2 text-sm text-nofx-text">
                     <input
