@@ -822,10 +822,10 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		sources := e.messageSources(msg, rules.Profile)
 		var known *SourceInterpretation
 		if awAI {
-			// A mirrored post (same English, different translation) is
-			// dropped before any model call.
+			// Spot advice and mirrored posts (same English, different
+			// translation) are settled before any model call.
 			var err error
-			if known, err = e.alwayswinAIDuplicate(msg, dryRun); err != nil {
+			if known, err = e.alwayswinAIPrecheck(msg, dryRun); err != nil {
 				return nil, nil, t, err
 			}
 		} else if known = interpretKnownVersion(msg, sources, rules.Profile, rules.Version); known != nil {
@@ -950,7 +950,7 @@ func (e *Engine) interpret(traceID, signalID string, msg *store.DiscordMessage, 
 		promptVersion += "-alwayswin-gold-v1"
 	} else if awAI {
 		systemPrompt += "\n\n" + alwayswinAIPrompt
-		promptVersion += "-alwayswin-ai-v1"
+		promptVersion += "-alwayswin-ai-v2"
 	}
 	messages := []mcp.Message{mcp.NewSystemMessage(systemPrompt)}
 	if len(imageParts) > 0 {
